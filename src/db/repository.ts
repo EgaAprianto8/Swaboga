@@ -1,0 +1,543 @@
+import * as SQLite from "expo-sqlite";
+import { Platform } from "react-native";
+
+import type {
+  DailyTrendPoint,
+  FoodLog,
+  FoodSource,
+  MealType,
+  NewFoodLogInput,
+  ProfileInput,
+  UserProfile,
+  WeightLog,
+} from "@/types/nutrition";
+import { calculateNutritionTargets } from "@/utils/nutrition";
+
+export interface SwabogaRepository {
+  getProfile(): Promise<UserProfile | null>;
+  saveProfile(input: ProfileInput): Promise<UserProfile>;
+  getFoodLogsByDate(dateKey: string): Promise<FoodLog[]>;
+  addFoodLog(input: NewFoodLogInput): Promise<FoodLog>;
+  deleteFoodLog(id: number): Promise<void>;
+  getWaterByDate(dateKey: string): Promise<number>;
+  adjustWaterByDate(dateKey: string, deltaMl: number): Promise<number>;
+  getRecentTrends(dateKeys: string[]): Promise<DailyTrendPoint[]>;
+  getWeightLogs(limit?: number): Promise<WeightLog[]>;
+  addWeightLog(dateKey: string, weightKg: number): Promise<WeightLog>;
+}
+
+const DB_NAME = "swaboga.db";
+
+const SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS user_profile (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    name TEXT NOT NULL,
+    gender TEXT NOT NULL,
+    age INTEGER NOT NULL,
+    height_cm REAL NOT NULL,
+    weight_kg REAL NOT NULL,
+    target_weight_kg REAL NOT NULL,
+    activity_level TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    bmr INTEGER NOT NULL,
+    tdee INTEGER NOT NULL,
+    daily_calories INTEGER NOT NULL,
+    target_protein_g INTEGER NOT NULL,
+    target_carbs_g INTEGER NOT NULL,
+    target_fat_g INTEGER NOT NULL,
+    daily_water_ml INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS food_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date_key TEXT NOT NULL,
+    meal_type TEXT NOT NULL,
+    food_name TEXT NOT NULL,
+    portion_label TEXT NOT NULL,
+    calories REAL NOT NULL,
+    protein_g REAL NOT NULL,
+    carbs_g REAL NOT NULL,
+    fat_g REAL NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual',
+    notes TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_food_logs_date_key ON food_logs (date_key);
+
+  CREATE TABLE IF NOT EXISTS water_logs (
+    date_key TEXT PRIMARY KEY,
+    amount_ml INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS weight_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date_key TEXT NOT NULL,
+    weight_kg REAL NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`;
+
+interface ProfileRow {
+  id: number;
+  name: string;
+  gender: "male" | "female";
+  age: number;
+  height_cm: number;
+  weight_kg: number;
+  target_weight_kg: number;
+  activity_level: UserProfile["activityLevel"];
+  goal: UserProfile["goal"];
+  bmr: number;
+  tdee: number;
+  daily_calories: number;
+  target_protein_g: number;
+  target_carbs_g: number;
+  target_fat_g: number;
+  daily_water_ml: number;
+  updated_at: string;
+}
+
+interface FoodLogRow {
+  id: number;
+  date_key: string;
+  meal_type: MealType;
+  food_name: string;
+  portion_label: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  source: FoodSource;
+  notes: string | null;
+  created_at: string;
+}
+
+interface WeightLogRow {
+  id: number;
+  date_key: string;
+  weight_kg: number;
+  created_at: string;
+}
+
+function mapProfileRow(row: ProfileRow): UserProfile {
+  return {
+    id: row.id,
+    name: row.name,
+    gender: row.gender,
+    age: row.age,
+    heightCm: row.height_cm,
+    weightKg: row.weight_kg,
+    targetWeightKg: row.target_weight_kg,
+    activityLevel: row.activity_level,
+    goal: row.goal,
+    bmr: row.bmr,
+    tdee: row.tdee,
+    dailyCalories: row.daily_calories,
+    targetProteinG: row.target_protein_g,
+    targetCarbsG: row.target_carbs_g,
+    targetFatG: row.target_fat_g,
+    dailyWaterMl: row.daily_water_ml,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapFoodLogRow(row: FoodLogRow): FoodLog {
+  return {
+    id: row.id,
+    dateKey: row.date_key,
+    mealType: row.meal_type,
+    foodName: row.food_name,
+    portionLabel: row.portion_label,
+    calories: row.calories,
+    proteinG: row.protein_g,
+    carbsG: row.carbs_g,
+    fatG: row.fat_g,
+    source: row.source,
+    notes: row.notes ?? undefined,
+    createdAt: row.created_at,
+  };
+}
+
+function mapWeightLogRow(row: WeightLogRow): WeightLog {
+  return {
+    id: row.id,
+    dateKey: row.date_key,
+    weightKg: row.weight_kg,
+    createdAt: row.created_at,
+  };
+}
+
+function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
+  return {
+    async getProfile() {
+      const row = await db.getFirstAsync<ProfileRow>(
+        "SELECT * FROM user_profile WHERE id = 1"
+      );
+      return row ? mapProfileRow(row) : null;
+    },
+
+    async saveProfile(input) {
+      const targets = calculateNutritionTargets(input);
+      const now = new Date().toISOString();
+
+      await db.runAsync(
+        `INSERT INTO user_profile (
+          id, name, gender, age, height_cm, weight_kg, target_weight_kg,
+          activity_level, goal, bmr, tdee, daily_calories,
+          target_protein_g, target_carbs_g, target_fat_g, daily_water_ml, updated_at
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          gender = excluded.gender,
+          age = excluded.age,
+          height_cm = excluded.height_cm,
+          weight_kg = excluded.weight_kg,
+          target_weight_kg = excluded.target_weight_kg,
+          activity_level = excluded.activity_level,
+          goal = excluded.goal,
+          bmr = excluded.bmr,
+          tdee = excluded.tdee,
+          daily_calories = excluded.daily_calories,
+          target_protein_g = excluded.target_protein_g,
+          target_carbs_g = excluded.target_carbs_g,
+          target_fat_g = excluded.target_fat_g,
+          daily_water_ml = excluded.daily_water_ml,
+          updated_at = excluded.updated_at`,
+        [
+          input.name,
+          input.gender,
+          input.age,
+          input.heightCm,
+          input.weightKg,
+          input.targetWeightKg,
+          input.activityLevel,
+          input.goal,
+          targets.bmr,
+          targets.tdee,
+          targets.dailyCalories,
+          targets.targetProteinG,
+          targets.targetCarbsG,
+          targets.targetFatG,
+          targets.dailyWaterMl,
+          now,
+        ]
+      );
+
+      return {
+        id: 1,
+        ...input,
+        ...targets,
+        updatedAt: now,
+      };
+    },
+
+    async getFoodLogsByDate(dateKey) {
+      const rows = await db.getAllAsync<FoodLogRow>(
+        "SELECT * FROM food_logs WHERE date_key = ? ORDER BY id DESC",
+        [dateKey]
+      );
+      return rows.map(mapFoodLogRow);
+    },
+
+    async addFoodLog(input) {
+      const now = new Date().toISOString();
+      const source = input.source ?? "manual";
+      const result = await db.runAsync(
+        `INSERT INTO food_logs (
+          date_key, meal_type, food_name, portion_label,
+          calories, protein_g, carbs_g, fat_g, source, notes, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          input.dateKey,
+          input.mealType,
+          input.foodName,
+          input.portionLabel,
+          input.calories,
+          input.proteinG,
+          input.carbsG,
+          input.fatG,
+          source,
+          input.notes ?? null,
+          now,
+        ]
+      );
+
+      return {
+        id: result.lastInsertRowId,
+        ...input,
+        source,
+        createdAt: now,
+      };
+    },
+
+    async deleteFoodLog(id) {
+      await db.runAsync("DELETE FROM food_logs WHERE id = ?", [id]);
+    },
+
+    async getWaterByDate(dateKey) {
+      const row = await db.getFirstAsync<{ amount_ml: number }>(
+        "SELECT amount_ml FROM water_logs WHERE date_key = ?",
+        [dateKey]
+      );
+      return row?.amount_ml ?? 0;
+    },
+
+    async adjustWaterByDate(dateKey, deltaMl) {
+      const current = await this.getWaterByDate(dateKey);
+      const next = Math.max(0, current + deltaMl);
+      const now = new Date().toISOString();
+
+      await db.runAsync(
+        `INSERT INTO water_logs (date_key, amount_ml, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(date_key) DO UPDATE SET
+           amount_ml = excluded.amount_ml,
+           updated_at = excluded.updated_at`,
+        [dateKey, next, now]
+      );
+
+      return next;
+    },
+
+    async getRecentTrends(dateKeys) {
+      if (dateKeys.length === 0) {
+        return [];
+      }
+      const placeholders = dateKeys.map(() => "?").join(", ");
+      const foodAgg = await db.getAllAsync<{
+        date_key: string;
+        total_calories: number;
+        total_protein_g: number;
+        total_carbs_g: number;
+        total_fat_g: number;
+      }>(
+        `SELECT
+          date_key,
+          COALESCE(SUM(calories), 0) AS total_calories,
+          COALESCE(SUM(protein_g), 0) AS total_protein_g,
+          COALESCE(SUM(carbs_g), 0) AS total_carbs_g,
+          COALESCE(SUM(fat_g), 0) AS total_fat_g
+        FROM food_logs
+        WHERE date_key IN (${placeholders})
+        GROUP BY date_key`,
+        dateKeys
+      );
+
+      const waterRows = await db.getAllAsync<{
+        date_key: string;
+        amount_ml: number;
+      }>(
+        `SELECT date_key, amount_ml FROM water_logs WHERE date_key IN (${placeholders})`,
+        dateKeys
+      );
+
+      const foodByDate = new Map(foodAgg.map((row) => [row.date_key, row]));
+      const waterByDate = new Map(
+        waterRows.map((row) => [row.date_key, row.amount_ml])
+      );
+
+      return dateKeys.map((dateKey) => {
+        const food = foodByDate.get(dateKey);
+        return {
+          dateKey,
+          totalCalories: Math.round(food?.total_calories ?? 0),
+          totalProteinG: Math.round((food?.total_protein_g ?? 0) * 10) / 10,
+          totalCarbsG: Math.round((food?.total_carbs_g ?? 0) * 10) / 10,
+          totalFatG: Math.round((food?.total_fat_g ?? 0) * 10) / 10,
+          waterMl: waterByDate.get(dateKey) ?? 0,
+        };
+      });
+    },
+
+    async getWeightLogs(limit = 10) {
+      const rows = await db.getAllAsync<WeightLogRow>(
+        "SELECT * FROM weight_logs ORDER BY date_key DESC, id DESC LIMIT ?",
+        [limit]
+      );
+      return rows.map(mapWeightLogRow);
+    },
+
+    async addWeightLog(dateKey, weightKg) {
+      const now = new Date().toISOString();
+      const result = await db.runAsync(
+        "INSERT INTO weight_logs (date_key, weight_kg, created_at) VALUES (?, ?, ?)",
+        [dateKey, weightKg, now]
+      );
+
+      return {
+        id: result.lastInsertRowId,
+        dateKey,
+        weightKg,
+        createdAt: now,
+      };
+    },
+  };
+}
+
+interface WebSnapshot {
+  profile: UserProfile | null;
+  foodLogs: FoodLog[];
+  waterByDate: Record<string, number>;
+  weightLogs: WeightLog[];
+  nextId: number;
+}
+
+const WEB_FALLBACK_KEY = "swaboga_web_fallback_v1";
+
+/**
+ * Fallback used strictly on Web when browser COOP/COEP headers or OPFS
+ * prevent SQLite WASM initialization (e.g., plain static preview without headers).
+ */
+function createWebStorageFallbackRepository(): SwabogaRepository {
+  const read = (): WebSnapshot => {
+    try {
+      const raw = globalThis.localStorage?.getItem(WEB_FALLBACK_KEY);
+      if (raw) {
+        return JSON.parse(raw) as WebSnapshot;
+      }
+    } catch {
+      // Ignore malformed storage and return clean initial snapshot.
+    }
+    return {
+      profile: null,
+      foodLogs: [],
+      waterByDate: {},
+      weightLogs: [],
+      nextId: 1,
+    };
+  };
+
+  const write = (snapshot: WebSnapshot) => {
+    try {
+      globalThis.localStorage?.setItem(
+        WEB_FALLBACK_KEY,
+        JSON.stringify(snapshot)
+      );
+    } catch {
+      // Ignore quota errors in restricted web contexts.
+    }
+  };
+
+  return {
+    async getProfile() {
+      return read().profile;
+    },
+    async saveProfile(input) {
+      const data = read();
+      const targets = calculateNutritionTargets(input);
+      const profile: UserProfile = {
+        id: 1,
+        ...input,
+        ...targets,
+        updatedAt: new Date().toISOString(),
+      };
+      data.profile = profile;
+      write(data);
+      return profile;
+    },
+    async getFoodLogsByDate(dateKey) {
+      return read()
+        .foodLogs.filter((item) => item.dateKey === dateKey)
+        .sort((a, b) => b.id - a.id);
+    },
+    async addFoodLog(input) {
+      const data = read();
+      const entry: FoodLog = {
+        id: data.nextId++,
+        ...input,
+        source: input.source ?? "manual",
+        createdAt: new Date().toISOString(),
+      };
+      data.foodLogs.push(entry);
+      write(data);
+      return entry;
+    },
+    async deleteFoodLog(id) {
+      const data = read();
+      data.foodLogs = data.foodLogs.filter((item) => item.id !== id);
+      write(data);
+    },
+    async getWaterByDate(dateKey) {
+      return read().waterByDate[dateKey] ?? 0;
+    },
+    async adjustWaterByDate(dateKey, deltaMl) {
+      const data = read();
+      const next = Math.max(0, (data.waterByDate[dateKey] ?? 0) + deltaMl);
+      data.waterByDate[dateKey] = next;
+      write(data);
+      return next;
+    },
+    async getRecentTrends(dateKeys) {
+      const data = read();
+      return dateKeys.map((dateKey) => {
+        const items = data.foodLogs.filter((item) => item.dateKey === dateKey);
+        return {
+          dateKey,
+          totalCalories: Math.round(
+            items.reduce((sum, item) => sum + item.calories, 0)
+          ),
+          totalProteinG:
+            Math.round(
+              items.reduce((sum, item) => sum + item.proteinG, 0) * 10
+            ) / 10,
+          totalCarbsG:
+            Math.round(
+              items.reduce((sum, item) => sum + item.carbsG, 0) * 10
+            ) / 10,
+          totalFatG:
+            Math.round(items.reduce((sum, item) => sum + item.fatG, 0) * 10) /
+            10,
+          waterMl: data.waterByDate[dateKey] ?? 0,
+        };
+      });
+    },
+    async getWeightLogs(limit = 10) {
+      return read()
+        .weightLogs.slice()
+        .sort((a, b) => b.dateKey.localeCompare(a.dateKey) || b.id - a.id)
+        .slice(0, limit);
+    },
+    async addWeightLog(dateKey, weightKg) {
+      const data = read();
+      const entry: WeightLog = {
+        id: data.nextId++,
+        dateKey,
+        weightKg,
+        createdAt: new Date().toISOString(),
+      };
+      data.weightLogs.push(entry);
+      write(data);
+      return entry;
+    },
+  };
+}
+
+let repositoryPromise: Promise<SwabogaRepository> | null = null;
+
+export function getSwabogaRepository(): Promise<SwabogaRepository> {
+  if (repositoryPromise) {
+    return repositoryPromise;
+  }
+
+  repositoryPromise = (async () => {
+    try {
+      const db = await SQLite.openDatabaseAsync(DB_NAME);
+      await db.execAsync(SCHEMA_SQL);
+      return createSqliteRepository(db);
+    } catch (error) {
+      if (Platform.OS === "web") {
+        console.warn(
+          "SQLite Web tidak tersedia di konteks browser ini, beralih ke localStorage:",
+          error
+        );
+        return createWebStorageFallbackRepository();
+      }
+      throw error;
+    }
+  })();
+
+  return repositoryPromise;
+}

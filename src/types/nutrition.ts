@@ -1,0 +1,84 @@
+export type Gender = "male" | "female";
+
+export type ActivityLevel =
+  | "sedentary"
+  | "light"
+  | "moderate"
+  | "active"
+  | "very_active";
+
+export type GoalType = "lose" | "maintain" | "gain";
+
+export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+
+export type FoodSource = "manual" | "preset" | "scan";
+
+export interface ProfileInput {
+  name: string;
+  gender: Gender;
+  age: number;
+  heightCm: number;
+  weightKg: number;
+  targetWeightKg: number;
+  activityLevel: ActivityLevel;
+  goal: GoalType;
+}
+
+export interface CalorieTargetBreakdown {
+  bmr: number;
+  tdee: number;
+  dailyCalories: number;
+  targetProteinG: number;
+  targetCarbsG: number;
+  targetFatG: number;
+  dailyWaterMl: number;
+}
+
+export interface UserProfile extends ProfileInput, CalorieTargetBreakdown {
+  id: number;
+  updatedAt: string;
+}
+
+export interface NewFoodLogInput {
+  dateKey: string;
+  mealType: MealType;
+  foodName: string;
+  portionLabel: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  source?: FoodSource;
+  notes?: string;
+}
+
+export interface FoodLog extends NewFoodLogInput {
+  id: number;
+  source: FoodSource;
+  createdAt: string;
+}
+
+export interface WeightLog {
+  id: number;
+  dateKey: string;
+  weightKg: number;
+  createdAt: string;
+}
+
+export interface DailyTrendPoint {
+  dateKey: string;
+  totalCalories: number;
+  totalProteinG: number;
+  totalCarbsG: number;
+  totalFatG: number;
+  waterMl: number;
+}
+
+export interface DailySummary {
+  totalCalories: number;
+  totalProteinG: number;
+  totalCarbsG: number;
+  totalFatG: number;
+  waterMl: number;
+  remainingCalories: number;
+}
