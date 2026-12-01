@@ -32,6 +32,21 @@ export default function RootLayout() {
               sheetAllowedDetents: [0.85, 1.0],
             }}
           />
+          <Stack.Screen
+            name="barcode-scanner"
+            options={{
+              title: "Scan Barcode",
+              headerShown: false,
+              presentation: "fullScreenModal",
+            }}
+          />
+          <Stack.Screen
+            name="food-scanner"
+            options={{
+              title: "Pindai Foto Makanan",
+              presentation: "modal",
+            }}
+          />
         </Stack>
       </SwabogaProvider>
     </ThemeProvider>

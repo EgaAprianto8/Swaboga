@@ -263,23 +263,76 @@ export function DashboardScreen() {
       <View style={styles.section}>
         <View style={styles.rowBetween}>
           <ThemedText variant="headline">Catatan Makanan</ThemedText>
-          <Link href="/add-food" asChild>
-            <Pressable
-              style={({ pressed }) => [
-                styles.quickAddPill,
-                { backgroundColor: brand.accent },
-                pressed && styles.pressed,
-              ]}
-            >
-              <PlatformIcon sf="plus" material="add" size={16} color={colors.onTint} />
-              <ThemedText
-                variant="caption"
-                style={{ color: colors.onTint, fontWeight: "600" }}
+          <View style={styles.actionPills}>
+            <Link href="/food-scanner" asChild>
+              <Pressable
+                accessibilityLabel="Pindai Foto Makanan"
+                style={({ pressed }) => [
+                  styles.quickAddPill,
+                  { backgroundColor: brand.accentSoft },
+                  pressed && styles.pressed,
+                ]}
               >
-                Catat Makanan
-              </ThemedText>
-            </Pressable>
-          </Link>
+                <PlatformIcon
+                  sf="camera.fill"
+                  material="photo-camera"
+                  size={16}
+                  color={brand.accentText}
+                />
+                <ThemedText
+                  variant="caption"
+                  style={{ color: brand.accentText, fontWeight: "600" }}
+                >
+                  Foto
+                </ThemedText>
+              </Pressable>
+            </Link>
+            <Link href="/barcode-scanner" asChild>
+              <Pressable
+                accessibilityLabel="Scan Barcode"
+                style={({ pressed }) => [
+                  styles.quickAddPill,
+                  { backgroundColor: brand.accentSoft },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <PlatformIcon
+                  sf="barcode.viewfinder"
+                  material="qr-code-scanner"
+                  size={16}
+                  color={brand.accentText}
+                />
+                <ThemedText
+                  variant="caption"
+                  style={{ color: brand.accentText, fontWeight: "600" }}
+                >
+                  Barcode
+                </ThemedText>
+              </Pressable>
+            </Link>
+            <Link href="/add-food" asChild>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.quickAddPill,
+                  { backgroundColor: brand.accent },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <PlatformIcon
+                  sf="plus"
+                  material="add"
+                  size={16}
+                  color={colors.onTint}
+                />
+                <ThemedText
+                  variant="caption"
+                  style={{ color: colors.onTint, fontWeight: "600" }}
+                >
+                  Catat
+                </ThemedText>
+              </Pressable>
+            </Link>
+          </View>
         </View>
 
         {MEAL_OPTIONS.map((meal) => {
@@ -524,6 +577,11 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: spacing.sm,
+  },
+  actionPills: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs + 2,
   },
   quickAddPill: {
     flexDirection: "row",

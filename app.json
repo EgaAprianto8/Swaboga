@@ -36,6 +36,22 @@
       ],
       "expo-sqlite",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Swaboga memerlukan akses kamera untuk memindai barcode kemasan makanan.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Swaboga memerlukan akses galeri foto untuk memilih gambar makanan.",
+          "cameraPermission": "Swaboga memerlukan akses kamera untuk memotret makanan.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-secure-store",
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#208AEF",
@@ -43,7 +59,8 @@
           "imageWidth": 76
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

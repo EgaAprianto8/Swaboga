@@ -11,7 +11,7 @@ export type GoalType = "lose" | "maintain" | "gain";
 
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
-export type FoodSource = "manual" | "preset" | "scan";
+export type FoodSource = "manual" | "preset" | "tkpi" | "barcode" | "scan";
 
 export interface ProfileInput {
   name: string;
