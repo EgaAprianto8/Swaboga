@@ -7,7 +7,8 @@ import {
 } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
-import { colors, radius, spacing, useBrandColors } from "@/theme";
+import { useAppTheme } from "@/hooks/use-theme-mode";
+import { radius, spacing } from "@/theme";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -37,13 +38,21 @@ export function Button({
   disabled = false,
   style,
 }: ButtonProps) {
-  const brand = useBrandColors();
+  const { palette } = useAppTheme();
 
-  const palette = {
-    primary: { bg: brand.accent, text: colors.onTint },
-    secondary: { bg: brand.accentSoft, text: brand.accentText },
-    ghost: { bg: "transparent", text: brand.accentText },
-    danger: { bg: brand.dangerSoft, text: brand.danger },
+  const colorsByVariant = {
+    primary: { bg: palette.accent, text: palette.onTint, border: "transparent" },
+    secondary: {
+      bg: palette.surfaceElevated,
+      text: palette.text,
+      border: palette.border,
+    },
+    ghost: { bg: "transparent", text: palette.accentText, border: "transparent" },
+    danger: {
+      bg: palette.dangerSoft,
+      text: palette.danger,
+      border: "transparent",
+    },
   }[variant];
 
   const isDisabled = disabled || loading;
@@ -59,18 +68,20 @@ export function Button({
         styles.base,
         SIZE_STYLES[size],
         {
-          backgroundColor: palette.bg,
-          opacity: isDisabled ? 0.45 : pressed ? 0.72 : 1,
+          backgroundColor: colorsByVariant.bg,
+          borderColor: colorsByVariant.border,
+          borderWidth: variant === "secondary" ? 1 : 0,
+          opacity: isDisabled ? 0.45 : pressed ? 0.78 : 1,
         },
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={palette.text} />
+        <ActivityIndicator color={colorsByVariant.text} />
       ) : (
         <ThemedText
           variant={size === "sm" ? "subhead" : "headline"}
-          style={{ color: palette.text, fontWeight: "600" }}
+          style={{ color: colorsByVariant.text, fontWeight: "700" }}
         >
           {title}
         </ThemedText>

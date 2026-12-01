@@ -252,3 +252,17 @@ export function summarizeDailyIntake(
     remainingCalories: targetCalories - totalCalories,
   };
 }
+
+export interface BmiSummary {
+  bmi: number;
+  label: "Kurus" | "Normal" | "Berlebih" | "Obesitas";
+}
+
+export function computeBmiSummary(weightKg: number, heightCm: number): BmiSummary {
+  const safeHeightM = Math.max(1.0, heightCm / 100);
+  const bmi = Math.round((weightKg / (safeHeightM * safeHeightM)) * 10) / 10;
+  if (bmi < 18.5) return { bmi, label: "Kurus" };
+  if (bmi < 25) return { bmi, label: "Normal" };
+  if (bmi < 30) return { bmi, label: "Berlebih" };
+  return { bmi, label: "Obesitas" };
+}

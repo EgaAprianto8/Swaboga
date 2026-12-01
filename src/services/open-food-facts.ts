@@ -144,7 +144,7 @@ export async function fetchProductByBarcode(
       signal: controller.signal,
       headers: {
         Accept: "application/json",
-        "User-Agent": "Swaboga/1.0 (https://github.com/EgaAprianto8/Swaboga)",
+        "User-Agent": "Kaloop/1.0 (https://github.com/EgaAprianto8/Kaloop)",
       },
     });
 

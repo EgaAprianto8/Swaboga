@@ -1,11 +1,13 @@
 import { StyleSheet, View } from "react-native";
 
-import { radius, useBrandColors } from "@/theme";
+import { useAppTheme } from "@/hooks/use-theme-mode";
+import { radius } from "@/theme";
 
 interface ProgressBarProps {
   value: number;
   max: number;
   color?: string;
+  trackColor?: string;
   height?: number;
 }
 
@@ -13,12 +15,13 @@ export function ProgressBar({
   value,
   max,
   color,
+  trackColor,
   height = 8,
 }: ProgressBarProps) {
-  const brand = useBrandColors();
+  const { palette } = useAppTheme();
   const safeMax = max > 0 ? max : 1;
   const ratio = Math.min(1, Math.max(0, value / safeMax));
-  const fillColor = color ?? brand.accent;
+  const fillColor = color ?? palette.accent;
 
   return (
     <View
@@ -26,7 +29,7 @@ export function ProgressBar({
         styles.track,
         {
           height,
-          backgroundColor: brand.track,
+          backgroundColor: trackColor ?? palette.track,
         },
       ]}
     >

@@ -1,9 +1,9 @@
 import { Stack } from "expo-router";
 
+export const unstable_settings = {
+  anchor: "profile",
+};
+
 export default function ProfileStackLayout() {
-  return (
-    <Stack>
-      <Stack.Screen name="index" options={{ title: "Profil & Target" }} />
-    </Stack>
-  );
+  return <Stack screenOptions={{ headerShown: false }} />;
 }

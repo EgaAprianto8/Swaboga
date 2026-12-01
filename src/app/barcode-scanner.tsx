@@ -1,5 +1,5 @@
-import { BarcodeScannerScreen } from "@/screens/barcode-scanner";
+import { FoodScannerScreen } from "@/screens/food-scanner";
 
 export default function BarcodeScannerRoute() {
-  return <BarcodeScannerScreen />;
+  return <FoodScannerScreen initialMode="barcode" />;
 }

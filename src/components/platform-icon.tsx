@@ -3,7 +3,7 @@ import { SymbolView, type SFSymbol } from "expo-symbols";
 import { ComponentProps } from "react";
 import type { ColorValue, OpaqueColorValue } from "react-native";
 
-import { colors } from "@/theme";
+import { useAppTheme } from "@/hooks/use-theme-mode";
 
 type MaterialName = ComponentProps<typeof MaterialIcons>["name"];
 
@@ -18,13 +18,16 @@ export function PlatformIcon({
   sf,
   material,
   size = 20,
-  color = colors.label,
+  color,
 }: PlatformIconProps) {
+  const { palette } = useAppTheme();
+  const resolvedColor = color ?? palette.text;
+
   if (process.env.EXPO_OS === "ios") {
     return (
       <SymbolView
         name={sf}
-        tintColor={color}
+        tintColor={resolvedColor}
         resizeMode="scaleAspectFit"
         style={{ width: size, height: size }}
       />
@@ -35,7 +38,7 @@ export function PlatformIcon({
     <MaterialIcons
       name={material}
       size={size}
-      color={color as string | OpaqueColorValue}
+      color={resolvedColor as string | OpaqueColorValue}
     />
   );
 }

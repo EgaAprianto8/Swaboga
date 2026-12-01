@@ -13,19 +13,48 @@ import {
   parseOpenFoodFactsResponse,
 } from "../services/open-food-facts";
 
-test("TKPI offline catalog loads 1,146 Indonesian foods and categories", () => {
-  assert.equal(getTkpiCount(), 1146);
+test("TKPI curated offline catalog loads > 1,100 foods and excludes unsuitable entries", () => {
+  assert.equal(getTkpiCount(), 1117);
   const categories = getTkpiCategories();
   assert.ok(categories.length > 5);
+
+  const asiResults = searchTkpiFoods("susu ibu", "Semua", 20);
+  assert.equal(
+    asiResults.some((item) => item.id === "tkpi_1057" || /susu ibu/i.test(item.name)),
+    false
+  );
+
+  const oddDairy = searchTkpiFoods("", "Susu", 20);
+  assert.equal(oddDairy[0]?.id, "tkpi_1061");
+  assert.equal(
+    oddDairy.some((item) => item.id === "tkpi_1057" || item.id === "tkpi_1066"),
+    false
+  );
 });
 
-test("searchTkpiFoods finds multi-token local foods and filters by category", () => {
+test("searchTkpiFoods leads with everyday Indonesian foods and whole-word relevance", () => {
+  const defaultTop = searchTkpiFoods("", "Semua", 10);
+  assert.equal(defaultTop[0]?.id, "tkpi_0022"); // Nasi
+  assert.ok(defaultTop.some((item) => /telur/i.test(item.name)));
+  assert.ok(defaultTop.some((item) => /ayam/i.test(item.name)));
+
+  const ayamResults = searchTkpiFoods("ayam", "Semua", 10);
+  assert.ok(ayamResults.length > 0);
+  assert.ok(!/bayam/i.test(ayamResults[0]?.name ?? ""));
+
+  const tempeResults = searchTkpiFoods("tempe", "Semua", 10);
+  assert.ok(tempeResults[0]?.name.toLowerCase().startsWith("tempe"));
+
   const results = searchTkpiFoods("beras giling", "Serealia", 10);
   assert.ok(results.length > 0);
   assert.ok(results.every((item) => item.category === "Serealia"));
   assert.ok(
     results.some((item) => item.name.toLowerCase().includes("beras giling"))
   );
+
+  const nasiPutihResults = searchTkpiFoods("Nasi Putih", "Semua", 5);
+  assert.ok(nasiPutihResults.length > 0);
+  assert.equal(nasiPutihResults[0]?.name, "Nasi");
 });
 
 test("scaleTkpiNutrients scales per-100g nutrients cleanly", () => {

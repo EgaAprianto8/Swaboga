@@ -4,6 +4,7 @@ import test from "node:test";
 import { getRecentDateKeys, shiftDateKey } from "./date";
 import {
   calculateNutritionTargets,
+  computeBmiSummary,
   summarizeDailyIntake,
 } from "./nutrition";
 
@@ -110,4 +111,10 @@ test("date helpers shift and build 7-day windows accurately", () => {
   assert.equal(keys.length, 7);
   assert.equal(keys[0], "2026-11-25");
   assert.equal(keys[6], "2026-12-01");
+});
+
+test("computeBmiSummary categorizes BMI cleanly", () => {
+  assert.deepEqual(computeBmiSummary(65, 170), { bmi: 22.5, label: "Normal" });
+  assert.deepEqual(computeBmiSummary(50, 170), { bmi: 17.3, label: "Kurus" });
+  assert.deepEqual(computeBmiSummary(80, 170), { bmi: 27.7, label: "Berlebih" });
 });

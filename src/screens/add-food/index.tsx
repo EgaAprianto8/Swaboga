@@ -1,8 +1,7 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,200 +9,282 @@ import {
   View,
 } from "react-native";
 
+import { AiFoodAnalysisView } from "@/components/ai-analysis-result";
 import { Button } from "@/components/button";
+import { MealSlotSelector } from "@/components/meal-slot-selector";
+import { MyFoodsStrip } from "@/components/my-foods-strip";
 import { PlatformIcon } from "@/components/platform-icon";
-import {
-  getTkpiCategories,
-  getTkpiCount,
-  scaleTkpiNutrients,
-  searchTkpiFoods,
-  type TkpiFoodItem,
-} from "@/data/tkpi";
+import { ScreenHeader } from "@/components/screen-header";
+import { SubScreenHeader } from "@/components/sub-screen-header";
 import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
+import { useAppTheme } from "@/hooks/use-theme-mode";
+import { useToast } from "@/hooks/use-toast";
+import { getStoredGeminiApiKey } from "@/services/api-key-storage";
 import {
-  type BarcodeLookupResult,
-  type BarcodeProduct,
-  fetchProductByBarcode,
-} from "@/services/open-food-facts";
-import { colors, radius, spacing, useBrandColors } from "@/theme";
-import type { FoodSource, MealType } from "@/types/nutrition";
+  type AnalyzedFoodItem,
+  analyzeFoodText,
+  FoodInputGuardError,
+  type FoodPhotoAnalysisResult,
+} from "@/services/food-photo-analyzer";
+import { parseNaturalFoodWithTkpiOffline } from "@/services/offline-food-parser";
+import { radius, spacing } from "@/theme";
+import type {
+  FoodSource,
+  MealType,
+  QuickFoodCandidate,
+} from "@/types/nutrition";
 import {
-  MEAL_OPTIONS,
-  QUICK_FOOD_PRESETS,
-  type QuickFoodPreset,
-} from "@/utils/nutrition";
+  MAX_FOOD_TEXT_LENGTH,
+  validateFoodTextInput,
+} from "@/utils/ai-guard";
+import {
+  triggerSelectionHaptic,
+  triggerSuccessHaptic,
+} from "@/utils/haptics";
+import { parseMealParamOrDefault } from "@/utils/my-foods";
+import { goBackOrHome } from "@/utils/navigation";
+import { MEAL_OPTIONS } from "@/utils/nutrition";
+import {
+  type CustomQuickFoodItem,
+  pickQuickFoodHistorySuggestions,
+} from "@/utils/quick-foods";
 
-type InputMode = "tkpi" | "barcode" | "manual";
+type InputMode = "smart" | "manual";
 
-const GRAM_PRESETS = [50, 100, 150, 200] as const;
 const MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
-
-function parseMealParam(value: string | string[] | undefined): MealType {
-  const candidate = Array.isArray(value) ? value[0] : value;
-  if (
-    candidate === "breakfast" ||
-    candidate === "lunch" ||
-    candidate === "dinner" ||
-    candidate === "snack"
-  ) {
-    return candidate;
-  }
-  return "lunch";
-}
+const SMART_LOG_EXAMPLES = [
+  "Nasi putih 1 centong, ayam goreng & sambal",
+  "2 telur dadar, roti putih & susu sapi",
+  "Tempe goreng 2 potong, sayur bayam & pisang",
+] as const;
 
 function parseTabParam(value: string | string[] | undefined): InputMode {
   const candidate = Array.isArray(value) ? value[0] : value;
-  if (candidate === "barcode" || candidate === "manual" || candidate === "tkpi") {
-    return candidate;
-  }
-  return "tkpi";
+  if (candidate === "manual") return "manual";
+  return "smart";
 }
 
-export function AddFoodScreen() {
+export function AddFoodScreen({
+  isTabScreen = false,
+}: {
+  isTabScreen?: boolean;
+}) {
   const router = useRouter();
   const params = useLocalSearchParams<{ meal?: string; tab?: string }>();
-  const brand = useBrandColors();
-  const { selectedDate, addFoodLog } = useSwaboga();
+  const { palette } = useAppTheme();
+  const { showToast } = useToast();
+  const {
+    selectedDate,
+    recentFoods,
+    frequentFoods,
+    customQuickFoods,
+    addFoodLog,
+    addCustomQuickFood,
+    removeCustomQuickFood,
+    relogFood,
+  } = useSwaboga();
 
   const [mode, setMode] = useState<InputMode>(() => parseTabParam(params.tab));
   const [mealType, setMealType] = useState<MealType>(() =>
-    parseMealParam(params.meal)
+    parseMealParamOrDefault(params.meal)
   );
 
-  // TKPI search state
-  const [tkpiQuery, setTkpiQuery] = useState("");
-  const [tkpiCategory, setTkpiCategory] = useState("Semua");
-  const [selectedTkpi, setSelectedTkpi] = useState<TkpiFoodItem | null>(null);
-  const [tkpiGramsText, setTkpiGramsText] = useState("100");
+  // Smart natural-language logger state (Cloud AI + silent local TKPI fallback)
+  const [apiKey, setApiKey] = useState<string | null>(null);
+  const [queryText, setQueryText] = useState("");
+  const [showExamples, setShowExamples] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis] = useState<FoodPhotoAnalysisResult | null>(null);
+  const [parsedItems, setParsedItems] = useState<AnalyzedFoodItem[]>([]);
+  const [portionMultiplier, setPortionMultiplier] = useState<number>(1);
+  const [analysisSource, setAnalysisSource] = useState<FoodSource>("ai_text");
 
-  // Barcode inline lookup state
-  const [barcodeInput, setBarcodeInput] = useState("");
-  const [barcodeLoading, setBarcodeLoading] = useState(false);
-  const [barcodeResult, setBarcodeResult] =
-    useState<BarcodeLookupResult | null>(null);
-  const [barcodeMultiplier, setBarcodeMultiplier] = useState<number>(1);
-
-  // Manual input state
+  // Manual entry state
   const [foodName, setFoodName] = useState("");
   const [portionLabel, setPortionLabel] = useState("1 porsi");
   const [caloriesText, setCaloriesText] = useState("");
   const [proteinText, setProteinText] = useState("0");
   const [carbsText, setCarbsText] = useState("0");
   const [fatText, setFatText] = useState("0");
-  const [source, setSource] = useState<FoodSource>("manual");
-  const [selectedPreset, setSelectedPreset] = useState<QuickFoodPreset | null>(
-    null
-  );
+  const [manualSource, setManualSource] = useState<FoodSource>("manual");
+  const [selectedPreset, setSelectedPreset] =
+    useState<CustomQuickFoodItem | null>(null);
   const [presetMultiplier, setPresetMultiplier] = useState<number>(1);
+  const [saveAsQuickPick, setSaveAsQuickPick] = useState(false);
+  const [showHistorySuggestions, setShowHistorySuggestions] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  const categories = useMemo(() => ["Semua", ...getTkpiCategories()], []);
-  const tkpiResults = useMemo(
-    () => searchTkpiFoods(tkpiQuery, tkpiCategory, 50),
-    [tkpiCategory, tkpiQuery]
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      getStoredGeminiApiKey()
+        .then((stored) => {
+          if (active) setApiKey(stored);
+        })
+        .catch(() => {
+          // Safe fallback: offline matcher works without stored key.
+        });
+      return () => {
+        active = false;
+      };
+    }, [])
   );
 
-  const parsedTkpiGrams = Number(tkpiGramsText);
-  const scaledTkpi = useMemo(() => {
-    if (!selectedTkpi) {
-      return null;
-    }
-    const grams =
-      Number.isFinite(parsedTkpiGrams) && parsedTkpiGrams > 0
-        ? parsedTkpiGrams
-        : 100;
-    return scaleTkpiNutrients(selectedTkpi, grams);
-  }, [parsedTkpiGrams, selectedTkpi]);
+  const activeMealLabel =
+    MEAL_OPTIONS.find((opt) => opt.value === mealType)?.label ?? "Makan";
 
-  const navigateDone = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
+  const finishLogging = (toastMessage: string) => {
+    triggerSuccessHaptic();
+    showToast(toastMessage);
+    if (isTabScreen) {
+      setQueryText("");
+      setAnalysis(null);
+      setParsedItems([]);
       router.replace("/");
+    } else {
+      goBackOrHome(router);
     }
   };
 
-  const handleSaveTkpi = async () => {
-    if (!selectedTkpi) {
-      return;
-    }
-    const grams = Number(tkpiGramsText);
-    if (!Number.isFinite(grams) || grams <= 0 || grams > 5000) {
-      setErrorText("Berat gramasi harus antara 1 hingga 5000 gram.");
-      return;
-    }
-    const scaled = scaleTkpiNutrients(selectedTkpi, grams);
-
+  const handleOneTapRelog = async (candidate: QuickFoodCandidate) => {
     setErrorText(null);
     setSaving(true);
     try {
-      await addFoodLog({
-        dateKey: selectedDate,
-        mealType,
-        foodName: selectedTkpi.name,
-        portionLabel: scaled.portionLabel,
-        calories: scaled.calories,
-        proteinG: scaled.proteinG,
-        carbsG: scaled.carbsG,
-        fatG: scaled.fatG,
-        source: "tkpi",
-        notes: `TKPI (${selectedTkpi.id})`,
-      });
-      navigateDone();
+      await relogFood(candidate, mealType);
+      finishLogging(`${candidate.foodName} dicatat ke ${activeMealLabel}.`);
     } catch (err) {
       setErrorText(
-        err instanceof Error ? err.message : "Gagal menyimpan makanan TKPI."
+        err instanceof Error ? err.message : "Gagal mencatat ulang makanan."
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleLookupBarcode = async () => {
-    setErrorText(null);
-    setBarcodeLoading(true);
-    const res = await fetchProductByBarcode(barcodeInput);
-    setBarcodeResult(res);
-    setBarcodeMultiplier(1);
-    setBarcodeLoading(false);
-  };
+  const handleAnalyzeText = async (overrideText?: string) => {
+    if (analyzing || saving) return;
+    const rawText = overrideText ?? queryText;
+    const validation = validateFoodTextInput(rawText, MAX_FOOD_TEXT_LENGTH);
+    if (!validation.ok) {
+      setErrorText(validation.message);
+      return;
+    }
 
-  const handleSaveBarcodeProduct = async (product: BarcodeProduct) => {
+    const textToAnalyze = validation.sanitized;
+    triggerSelectionHaptic();
+    setAnalyzing(true);
     setErrorText(null);
-    setSaving(true);
+    setAnalysis(null);
+    setParsedItems([]);
+    setPortionMultiplier(1);
+
     try {
-      await addFoodLog({
-        dateKey: selectedDate,
-        mealType,
-        foodName: product.name,
-        portionLabel:
-          barcodeMultiplier === 1
-            ? product.portionLabel
-            : `${barcodeMultiplier}x (${product.portionLabel})`,
-        calories: Math.round(product.calories * barcodeMultiplier),
-        proteinG: Math.round(product.proteinG * barcodeMultiplier * 10) / 10,
-        carbsG: Math.round(product.carbsG * barcodeMultiplier * 10) / 10,
-        fatG: Math.round(product.fatG * barcodeMultiplier * 10) / 10,
-        source: "barcode",
-        notes: `Barcode: ${product.barcode}`,
-      });
-      navigateDone();
+      if (apiKey) {
+        try {
+          const result = await analyzeFoodText({
+            apiKey,
+            queryText: textToAnalyze,
+          });
+          if (!result.isFood) {
+            setErrorText(
+              "Teks tersebut tidak terdeteksi sebagai makanan atau minuman yang valid untuk dicatat."
+            );
+            return;
+          }
+          if (result.items.length > 0) {
+            setAnalysis(result);
+            setParsedItems(result.items);
+            setAnalysisSource("ai_text");
+            triggerSuccessHaptic();
+            return;
+          }
+        } catch (aiErr) {
+          if (aiErr instanceof FoodInputGuardError) {
+            throw aiErr;
+          }
+          // Fall back to offline curated TKPI parser only on network/capacity failures.
+        }
+      }
+
+      const offlineResult = parseNaturalFoodWithTkpiOffline(textToAnalyze);
+      setAnalysis(offlineResult);
+      setParsedItems(offlineResult.items);
+      setAnalysisSource("tkpi");
+      triggerSuccessHaptic();
     } catch (err) {
       setErrorText(
-        err instanceof Error ? err.message : "Gagal menyimpan produk barcode."
+        err instanceof Error ? err.message : "Gagal menghitung komponen makanan."
+      );
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const updateParsedItemField = (
+    index: number,
+    field: "calories" | "proteinG" | "carbsG" | "fatG",
+    raw: string
+  ) => {
+    const num = Number(raw);
+    const safe = Number.isFinite(num) && num >= 0 ? num : 0;
+    setParsedItems((prev) =>
+      prev.map((item, idx) =>
+        idx === index ? { ...item, [field]: safe } : item
+      )
+    );
+  };
+
+  const removeParsedItemAt = (index: number) => {
+    triggerSelectionHaptic();
+    setParsedItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSaveParsedItems = async () => {
+    if (parsedItems.length === 0) {
+      setErrorText("Tidak ada item makanan yang dipilih untuk disimpan.");
+      return;
+    }
+    setSaving(true);
+    setErrorText(null);
+    try {
+      for (const item of parsedItems) {
+        const portionText =
+          portionMultiplier === 1
+            ? item.portionLabel
+            : `${portionMultiplier}x (${item.portionLabel})`;
+        await addFoodLog({
+          dateKey: selectedDate,
+          mealType,
+          foodName: item.name,
+          portionLabel: portionText,
+          calories: Math.round(item.calories * portionMultiplier),
+          proteinG: Math.round(item.proteinG * portionMultiplier * 10) / 10,
+          carbsG: Math.round(item.carbsG * portionMultiplier * 10) / 10,
+          fatG: Math.round(item.fatG * portionMultiplier * 10) / 10,
+          source: analysisSource,
+          notes: analysis?.notes || undefined,
+        });
+      }
+      finishLogging(
+        `${parsedItems.length} item tersimpan ke ${activeMealLabel}.`
+      );
+    } catch (err) {
+      setErrorText(
+        err instanceof Error ? err.message : "Gagal menyimpan catatan makanan."
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const applyPreset = (preset: QuickFoodPreset, factor: number) => {
+  const applyPreset = (preset: CustomQuickFoodItem, factor: number) => {
+    triggerSelectionHaptic();
     setSelectedPreset(preset);
     setPresetMultiplier(factor);
-    setSource("preset");
+    setManualSource("preset");
     setFoodName(preset.name);
     setPortionLabel(
       factor === 1 ? preset.portionLabel : `${factor}x ${preset.portionLabel}`
@@ -214,6 +295,13 @@ export function AddFoodScreen() {
     setFatText(String(Math.round(preset.fatG * factor * 10) / 10));
     setErrorText(null);
   };
+
+  const historySuggestions = pickQuickFoodHistorySuggestions(
+    recentFoods,
+    frequentFoods,
+    customQuickFoods,
+    6
+  );
 
   const handleSaveManual = async () => {
     const cleanName = foodName.trim();
@@ -227,7 +315,7 @@ export function AddFoodScreen() {
       return;
     }
     if (!Number.isFinite(calories) || calories <= 0 || calories > 6000) {
-      setErrorText("Kalori harus berupa angka lebih dari 0 (maks 6000 kkal).");
+      setErrorText("Kalori harus antara 1 hingga 6000 kkal.");
       return;
     }
     if (
@@ -245,18 +333,40 @@ export function AddFoodScreen() {
     setErrorText(null);
     setSaving(true);
     try {
+      const roundedCal = Math.round(calories);
+      const cleanPortion = portionLabel.trim() || "1 porsi";
+      const cleanProtein = Math.round(proteinG * 10) / 10;
+      const cleanCarbs = Math.round(carbsG * 10) / 10;
+      const cleanFat = Math.round(fatG * 10) / 10;
+
       await addFoodLog({
         dateKey: selectedDate,
         mealType,
         foodName: cleanName,
-        portionLabel: portionLabel.trim() || "1 porsi",
-        calories: Math.round(calories),
-        proteinG: Math.round(proteinG * 10) / 10,
-        carbsG: Math.round(carbsG * 10) / 10,
-        fatG: Math.round(fatG * 10) / 10,
-        source,
+        portionLabel: cleanPortion,
+        calories: roundedCal,
+        proteinG: cleanProtein,
+        carbsG: cleanCarbs,
+        fatG: cleanFat,
+        source: manualSource,
       });
-      navigateDone();
+
+      if (saveAsQuickPick) {
+        await addCustomQuickFood({
+          name: cleanName,
+          portionLabel: cleanPortion,
+          calories: roundedCal,
+          proteinG: cleanProtein,
+          carbsG: cleanCarbs,
+          fatG: cleanFat,
+        });
+      }
+
+      finishLogging(
+        saveAsQuickPick
+          ? `${cleanName} (${roundedCal} kkal) tersimpan & masuk Pilihan Cepat.`
+          : `${cleanName} (${roundedCal} kkal) tersimpan.`
+      );
     } catch (err) {
       setErrorText(
         err instanceof Error ? err.message : "Gagal menyimpan catatan makanan."
@@ -266,15 +376,44 @@ export function AddFoodScreen() {
     }
   };
 
+  const cardSurfaceStyle = {
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+  };
+
+  const inputSurfaceStyle = {
+    backgroundColor: palette.surfaceElevated,
+    borderColor: palette.border,
+    color: palette.text,
+  };
+
   return (
-    <View style={styles.root}>
-      {/* Shared Top Bar: Mode Switcher + Meal Selector */}
-      <View style={styles.topHeader}>
-        <View style={styles.modeRow}>
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      {isTabScreen ? (
+        <ScreenHeader
+          title="Catat"
+          subtitle="Tulis makanan · Pilihan Cepat · Manual"
+        />
+      ) : (
+        <SubScreenHeader
+          title="Catat Makanan"
+          subtitle={`Tambahkan ke ${activeMealLabel}`}
+        />
+      )}
+
+      <View style={styles.topModeWrap}>
+        <View
+          style={[
+            styles.modeRow,
+            {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+            },
+          ]}
+        >
           {(
             [
-              { value: "tkpi", label: "TKPI Lokal" },
-              { value: "barcode", label: "Barcode" },
+              { value: "smart", label: "Teks" },
               { value: "manual", label: "Manual" },
             ] as const
           ).map((item) => {
@@ -283,19 +422,20 @@ export function AddFoodScreen() {
               <Pressable
                 key={item.value}
                 onPress={() => {
+                  triggerSelectionHaptic();
                   setMode(item.value);
                   setErrorText(null);
                 }}
                 style={[
                   styles.modeTab,
-                  active && { backgroundColor: brand.accent },
+                  active && { backgroundColor: palette.accent },
                 ]}
               >
                 <ThemedText
-                  variant="subhead"
+                  variant="caption"
                   style={{
-                    color: active ? colors.onTint : colors.label,
-                    fontWeight: "600",
+                    color: active ? palette.onTint : palette.text,
+                    fontWeight: "700",
                   }}
                 >
                   {item.label}
@@ -304,372 +444,363 @@ export function AddFoodScreen() {
             );
           })}
         </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.mealRow}
-        >
-          {MEAL_OPTIONS.map((opt) => {
-            const active = mealType === opt.value;
-            return (
-              <Pressable
-                key={opt.value}
-                onPress={() => setMealType(opt.value)}
-                style={[
-                  styles.mealChip,
-                  active && {
-                    backgroundColor: brand.accentSoft,
-                    borderColor: brand.accent,
-                  },
-                ]}
-              >
-                <ThemedText
-                  variant="caption"
-                  style={{
-                    color: active ? brand.accentText : colors.label,
-                    fontWeight: "600",
-                  }}
-                >
-                  {opt.label}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
       </View>
 
-      {/* Mode 1: Offline TKPI Search */}
-      {mode === "tkpi" ? (
-        <View style={styles.flexOne}>
-          {selectedTkpi && scaledTkpi ? (
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.container}
-            >
-              <View style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <ThemedText
-                    variant="caption"
-                    style={{ color: brand.accentText, fontWeight: "700" }}
-                  >
-                    {selectedTkpi.category.toUpperCase()} · OFFLINE TKPI
+      <View style={styles.flexOne}>
+        {mode === "smart" ? (
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.container}
+          >
+            <View style={[styles.card, cardSurfaceStyle]}>
+              <View style={styles.rowBetween}>
+                <ThemedText variant="headline">Apa yang Anda makan?</ThemedText>
+                <Pressable
+                  accessibilityLabel="Pindai Foto Makanan"
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    router.push({
+                      pathname: "/food-scanner",
+                      params: { meal: mealType },
+                    });
+                  }}
+                  style={({ pressed }) => [
+                    styles.cameraShortcutBtn,
+                    {
+                      backgroundColor: palette.surfaceElevated,
+                      borderColor: palette.border,
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <PlatformIcon
+                    sf="camera.fill"
+                    material="photo-camera"
+                    size={15}
+                    color={palette.text}
+                  />
+                  <ThemedText variant="caption" style={{ fontWeight: "700" }}>
+                    Foto
                   </ThemedText>
-                  <Pressable onPress={() => setSelectedTkpi(null)}>
-                    <ThemedText
-                      variant="caption"
-                      style={{ color: brand.accentText, fontWeight: "600" }}
-                    >
-                      Ganti Makanan
-                    </ThemedText>
-                  </Pressable>
-                </View>
-
-                <ThemedText variant="title">{selectedTkpi.name}</ThemedText>
-                <ThemedText variant="caption">
-                  Nilai dasar per 100 g: {selectedTkpi.kcal} kkal · P{" "}
-                  {selectedTkpi.protein}g · K {selectedTkpi.carbs}g · L{" "}
-                  {selectedTkpi.fat}g
-                </ThemedText>
-
-                <View style={styles.field}>
-                  <ThemedText variant="caption">Berat Porsi (gram)</ThemedText>
-                  <TextInput
-                    value={tkpiGramsText}
-                    onChangeText={setTkpiGramsText}
-                    keyboardType="numeric"
-                    style={styles.input}
-                  />
-                </View>
-
-                <View style={styles.chipWrap}>
-                  {GRAM_PRESETS.map((g) => {
-                    const active = Number(tkpiGramsText) === g;
-                    return (
-                      <Pressable
-                        key={g}
-                        onPress={() => setTkpiGramsText(String(g))}
-                        style={[
-                          styles.scaleBtn,
-                          active && {
-                            backgroundColor: brand.accent,
-                            borderColor: brand.accent,
-                          },
-                        ]}
-                      >
-                        <ThemedText
-                          variant="caption"
-                          style={{
-                            color: active ? colors.onTint : colors.label,
-                            fontWeight: "600",
-                          }}
-                        >
-                          {g} g
-                        </ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View style={styles.nutritionGrid}>
-                  <MacroBox
-                    label="Kalori"
-                    value={`${scaledTkpi.calories}`}
-                    unit="kkal"
-                  />
-                  <MacroBox
-                    label="Protein"
-                    value={`${scaledTkpi.proteinG}`}
-                    unit="g"
-                  />
-                  <MacroBox
-                    label="Karbo"
-                    value={`${scaledTkpi.carbsG}`}
-                    unit="g"
-                  />
-                  <MacroBox
-                    label="Lemak"
-                    value={`${scaledTkpi.fatG}`}
-                    unit="g"
-                  />
-                </View>
+                </Pressable>
               </View>
+
+              <MealSlotSelector value={mealType} onChange={setMealType} compact />
+
+              <TextInput
+                value={queryText}
+                onChangeText={(text) => {
+                  setQueryText(text);
+                  if (errorText) setErrorText(null);
+                }}
+                maxLength={MAX_FOOD_TEXT_LENGTH}
+                multiline
+                numberOfLines={3}
+                textAlignVertical="top"
+                placeholder="Contoh: 2 telur dadar, nasi putih 1 centong, susu sapi"
+                placeholderTextColor={palette.textSubtle}
+                style={[styles.input, styles.multilineInput, inputSurfaceStyle]}
+              />
+
+              <View style={styles.rowBetween}>
+                <Pressable
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setShowExamples((v) => !v);
+                  }}
+                  style={styles.exampleToggleRow}
+                >
+                  <PlatformIcon
+                    sf={showExamples ? "chevron.up" : "chevron.down"}
+                    material={showExamples ? "expand-less" : "expand-more"}
+                    size={16}
+                    color={palette.textMuted}
+                  />
+                  <ThemedText variant="caption">
+                    {showExamples ? "Tutup contoh" : "Lihat contoh"}
+                  </ThemedText>
+                </Pressable>
+                {queryText.length >= 180 ? (
+                  <ThemedText variant="caption" style={styles.tabularNum}>
+                    {queryText.length}/{MAX_FOOD_TEXT_LENGTH}
+                  </ThemedText>
+                ) : null}
+              </View>
+
+              {showExamples ? (
+                <View style={styles.chipWrap}>
+                  {SMART_LOG_EXAMPLES.map((sample) => (
+                    <Pressable
+                      key={sample}
+                      onPress={() => {
+                        triggerSelectionHaptic();
+                        setQueryText(sample);
+                        setErrorText(null);
+                        setShowExamples(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.exampleChip,
+                        {
+                          backgroundColor: pressed
+                            ? palette.surface
+                            : palette.surfaceElevated,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <ThemedText variant="caption">{sample}</ThemedText>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
 
               {errorText ? (
                 <View
                   style={[
                     styles.errorBanner,
-                    { backgroundColor: brand.dangerSoft },
+                    {
+                      backgroundColor: palette.dangerSoft,
+                      borderColor: palette.danger,
+                    },
                   ]}
                 >
-                  <ThemedText variant="subhead" style={{ color: brand.danger }}>
+                  <ThemedText variant="subhead" style={{ color: palette.danger }}>
                     {errorText}
                   </ThemedText>
                 </View>
               ) : null}
 
               <Button
-                title="Simpan ke Catatan Harian"
+                title="Analisis & Hitung Kalori"
                 size="lg"
-                loading={saving}
-                onPress={() => void handleSaveTkpi()}
-              />
-            </ScrollView>
-          ) : (
-            <View style={styles.flexOne}>
-              <View style={styles.searchSection}>
-                <View style={styles.searchBox}>
-                  <PlatformIcon
-                    sf="magnifyingglass"
-                    material="search"
-                    size={20}
-                    color={colors.secondaryLabel}
-                  />
-                  <TextInput
-                    value={tkpiQuery}
-                    onChangeText={setTkpiQuery}
-                    placeholder={`Cari dari ${getTkpiCount()} menu TKPI...`}
-                    placeholderTextColor={colors.secondaryLabel}
-                    style={styles.searchInput}
-                  />
-                  {tkpiQuery.length > 0 ? (
-                    <Pressable onPress={() => setTkpiQuery("")}>
-                      <PlatformIcon
-                        sf="xmark.circle.fill"
-                        material="cancel"
-                        size={18}
-                        color={colors.secondaryLabel}
-                      />
-                    </Pressable>
-                  ) : null}
-                </View>
-
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.categoryRow}
-                >
-                  {categories.map((cat) => {
-                    const active = tkpiCategory === cat;
-                    return (
-                      <Pressable
-                        key={cat}
-                        onPress={() => setTkpiCategory(cat)}
-                        style={[
-                          styles.mealChip,
-                          active && {
-                            backgroundColor: brand.accent,
-                            borderColor: brand.accent,
-                          },
-                        ]}
-                      >
-                        <ThemedText
-                          variant="caption"
-                          style={{
-                            color: active ? colors.onTint : colors.label,
-                            fontWeight: "600",
-                          }}
-                        >
-                          {cat}
-                        </ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-
-              <FlatList
-                data={tkpiResults}
-                keyExtractor={(item) => item.id}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.listContent}
-                ListEmptyComponent={
-                  <View style={styles.emptyListBox}>
-                    <ThemedText variant="headline">
-                      Menu Tidak Ditemukan
-                    </ThemedText>
-                    <ThemedText variant="subhead" style={{ textAlign: "center" }}>
-                      Coba kata kunci lain atau gunakan mode Input Manual.
-                    </ThemedText>
-                    <Button
-                      title="Beralih ke Input Manual"
-                      variant="secondary"
-                      size="sm"
-                      onPress={() => {
-                        setFoodName(tkpiQuery);
-                        setMode("manual");
-                      }}
-                    />
-                  </View>
-                }
-                renderItem={({ item }) => (
-                  <Pressable
-                    onPress={() => {
-                      setSelectedTkpi(item);
-                      setTkpiGramsText("100");
-                      setErrorText(null);
-                    }}
-                    style={({ pressed }) => [
-                      styles.tkpiRow,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View style={styles.tkpiInfo}>
-                      <ThemedText variant="body" style={{ fontWeight: "500" }}>
-                        {item.name}
-                      </ThemedText>
-                      <ThemedText variant="caption">
-                        {item.category} · P {item.protein}g · K {item.carbs}g · L{" "}
-                        {item.fat}g / 100g
-                      </ThemedText>
-                    </View>
-                    <View style={styles.tkpiRight}>
-                      <ThemedText
-                        variant="subhead"
-                        style={{ color: brand.accentText, fontWeight: "700" }}
-                      >
-                        {item.kcal} kkal
-                      </ThemedText>
-                      <ThemedText variant="caption">per 100g</ThemedText>
-                    </View>
-                  </Pressable>
-                )}
-              />
-            </View>
-          )}
-        </View>
-      ) : null}
-
-      {/* Mode 2: Barcode Scanner & Open Food Facts */}
-      {mode === "barcode" ? (
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.container}
-        >
-          <View style={[styles.card, { backgroundColor: brand.accentSoft }]}>
-            <ThemedText variant="headline" style={{ color: brand.accentText }}>
-              Scan Kemasan Makanan
-            </ThemedText>
-            <ThemedText variant="subhead" style={{ color: brand.accentText }}>
-              Gunakan kamera HP untuk memindai barcode produk dan menarik data
-              gizinya otomatis dari Open Food Facts.
-            </ThemedText>
-            <Button
-              title="Buka Kamera Scan Barcode"
-              onPress={() =>
-                router.push({
-                  pathname: "/barcode-scanner",
-                  params: { meal: mealType },
-                })
-              }
-            />
-          </View>
-
-          <View style={styles.card}>
-            <ThemedText variant="headline">Atau Ketik Nomor Barcode</ThemedText>
-            <ThemedText variant="caption">
-              Cocok untuk pengujian di browser laptop (contoh produk lokal:
-              8998866200578).
-            </ThemedText>
-            <View style={styles.barcodeRow}>
-              <TextInput
-                value={barcodeInput}
-                onChangeText={setBarcodeInput}
-                keyboardType="numeric"
-                placeholder="Masukkan 8–14 digit barcode"
-                placeholderTextColor={colors.secondaryLabel}
-                style={[styles.input, styles.flexOne]}
-              />
-              <Button
-                title="Cari"
-                loading={barcodeLoading}
-                onPress={() => void handleLookupBarcode()}
+                loading={analyzing}
+                onPress={() => void handleAnalyzeText()}
               />
             </View>
 
-            {barcodeLoading ? (
-              <View style={styles.centerMini}>
-                <ActivityIndicator color={brand.accent} />
-                <ThemedText variant="caption">
-                  Menghubungi Open Food Facts...
+            {analyzing ? (
+              <View style={[styles.card, styles.centerMini, cardSurfaceStyle]}>
+                <ActivityIndicator size="large" color={palette.accent} />
+                <ThemedText variant="headline">
+                  Menghitung Kalori & Makro...
                 </ThemedText>
               </View>
             ) : null}
 
-            {barcodeResult?.status === "found" ? (
-              <View style={styles.foundBox}>
-                <ThemedText
-                  variant="caption"
-                  style={{ color: brand.accentText, fontWeight: "700" }}
-                >
-                  DITEMUKAN · #{barcodeResult.product.barcode}
-                </ThemedText>
-                <ThemedText variant="headline">
-                  {barcodeResult.product.name}
-                </ThemedText>
-                <ThemedText variant="caption">
-                  Takaran: {barcodeResult.product.portionLabel}
-                </ThemedText>
+            {analysis && parsedItems.length > 0 ? (
+              <>
+                <AiFoodAnalysisView
+                  analysis={analysis}
+                  items={parsedItems}
+                  multiplier={portionMultiplier}
+                  onChangeMultiplier={setPortionMultiplier}
+                  onUpdateItemField={updateParsedItemField}
+                  onRemoveItemAt={removeParsedItemAt}
+                />
+                <Button
+                  title={`Simpan ${parsedItems.length} Item ke ${activeMealLabel}`}
+                  size="lg"
+                  loading={saving}
+                  onPress={() => void handleSaveParsedItems()}
+                />
+              </>
+            ) : (
+              <MyFoodsStrip
+                subtitle={`Ketuk 1x untuk langsung catat ke ${activeMealLabel}`}
+                onSelectCandidate={(c) => void handleOneTapRelog(c)}
+              />
+            )}
+          </ScrollView>
+        ) : null}
 
+        {mode === "manual" ? (
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.container}
+          >
+            <View style={[styles.card, cardSurfaceStyle]}>
+              <View style={styles.rowBetween}>
+                <View style={styles.rowIcon}>
+                  <PlatformIcon
+                    sf="bookmark.fill"
+                    material="bookmark"
+                    size={18}
+                    color={palette.accent}
+                  />
+                  <ThemedText variant="headline">Pilihan Cepat</ThemedText>
+                </View>
+
+                {historySuggestions.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      setShowHistorySuggestions((prev) => !prev);
+                    }}
+                    style={({ pressed }) => [pressed && styles.pressed]}
+                  >
+                    <ThemedText
+                      variant="caption"
+                      style={{ color: palette.accentText, fontWeight: "700" }}
+                    >
+                      {showHistorySuggestions ? "Tutup Riwayat" : "+ Dari Riwayat"}
+                    </ThemedText>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {customQuickFoods.length === 0 ? (
+                <ThemedText variant="caption">
+                  Daftar pilihan cepat Anda masih kosong. Isi Detail Asupan di
+                  bawah dan aktifkan "Simpan ke Pilihan Cepat" untuk
+                  menambahkannya sendiri.
+                </ThemedText>
+              ) : (
                 <View style={styles.chipWrap}>
+                  {customQuickFoods.map((preset) => {
+                    const active = selectedPreset?.id === preset.id;
+                    return (
+                      <View
+                        key={preset.id}
+                        style={[
+                          styles.presetChipRow,
+                          {
+                            backgroundColor: active
+                              ? palette.accentSoft
+                              : palette.surfaceElevated,
+                            borderColor: active
+                              ? palette.accent
+                              : palette.border,
+                          },
+                        ]}
+                      >
+                        <Pressable
+                          onPress={() => applyPreset(preset, 1)}
+                          style={styles.presetChipBody}
+                        >
+                          <ThemedText
+                            variant="subhead"
+                            style={{
+                              fontWeight: "600",
+                              color: active ? palette.accentText : palette.text,
+                            }}
+                          >
+                            {preset.name}
+                          </ThemedText>
+                          <ThemedText
+                            variant="caption"
+                            style={
+                              active ? { color: palette.accentText } : undefined
+                            }
+                          >
+                            {preset.portionLabel} · {preset.calories} kkal
+                          </ThemedText>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityLabel={`Hapus ${preset.name} dari pilihan cepat`}
+                          hitSlop={6}
+                          onPress={() => {
+                            triggerSelectionHaptic();
+                            if (selectedPreset?.id === preset.id) {
+                              setSelectedPreset(null);
+                            }
+                            void removeCustomQuickFood(preset.id);
+                          }}
+                          style={({ pressed }) => [
+                            styles.presetDeleteBtn,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <PlatformIcon
+                            sf="xmark"
+                            material="close"
+                            size={14}
+                            color={palette.textMuted}
+                          />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              {showHistorySuggestions && historySuggestions.length > 0 ? (
+                <View
+                  style={[
+                    styles.historySuggestBox,
+                    { borderTopColor: palette.separator },
+                  ]}
+                >
+                  <ThemedText variant="caption" style={{ fontWeight: "600" }}>
+                    Tambahkan dari riwayat makan Anda:
+                  </ThemedText>
+                  <View style={styles.chipWrap}>
+                    {historySuggestions.map((cand) => (
+                      <Pressable
+                        key={`${cand.foodName}-${cand.portionLabel}`}
+                        onPress={() => {
+                          triggerSelectionHaptic();
+                          void addCustomQuickFood({
+                            name: cand.foodName,
+                            portionLabel: cand.portionLabel,
+                            calories: cand.calories,
+                            proteinG: cand.proteinG,
+                            carbsG: cand.carbsG,
+                            fatG: cand.fatG,
+                          });
+                          showToast(
+                            `${cand.foodName} ditambahkan ke Pilihan Cepat.`
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.historySuggestChip,
+                          {
+                            backgroundColor: palette.surfaceElevated,
+                            borderColor: palette.border,
+                          },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <PlatformIcon
+                          sf="plus"
+                          material="add"
+                          size={14}
+                          color={palette.accentText}
+                        />
+                        <ThemedText variant="caption" style={{ fontWeight: "600" }}>
+                          {cand.foodName} ({cand.calories} kkal)
+                        </ThemedText>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {selectedPreset ? (
+                <View style={styles.chipWrap}>
+                  <ThemedText variant="caption">Porsi:</ThemedText>
                   {MULTIPLIERS.map((factor) => {
-                    const active = barcodeMultiplier === factor;
+                    const active = presetMultiplier === factor;
                     return (
                       <Pressable
                         key={factor}
-                        onPress={() => setBarcodeMultiplier(factor)}
+                        onPress={() => applyPreset(selectedPreset, factor)}
                         style={[
                           styles.scaleBtn,
-                          active && {
-                            backgroundColor: brand.accent,
-                            borderColor: brand.accent,
+                          {
+                            backgroundColor: active
+                              ? palette.accent
+                              : palette.surfaceElevated,
+                            borderColor: active
+                              ? palette.accent
+                              : palette.border,
                           },
                         ]}
                       >
                         <ThemedText
                           variant="caption"
                           style={{
-                            color: active ? colors.onTint : colors.label,
+                            color: active ? palette.onTint : palette.text,
                             fontWeight: "600",
                           }}
                         >
@@ -679,257 +810,148 @@ export function AddFoodScreen() {
                     );
                   })}
                 </View>
+              ) : null}
+            </View>
 
-                <View style={styles.nutritionGrid}>
-                  <MacroBox
-                    label="Kalori"
-                    value={`${Math.round(barcodeResult.product.calories * barcodeMultiplier)}`}
-                    unit="kkal"
-                  />
-                  <MacroBox
-                    label="Protein"
-                    value={`${Math.round(barcodeResult.product.proteinG * barcodeMultiplier * 10) / 10}`}
-                    unit="g"
-                  />
-                  <MacroBox
-                    label="Karbo"
-                    value={`${Math.round(barcodeResult.product.carbsG * barcodeMultiplier * 10) / 10}`}
-                    unit="g"
-                  />
-                  <MacroBox
-                    label="Lemak"
-                    value={`${Math.round(barcodeResult.product.fatG * barcodeMultiplier * 10) / 10}`}
-                    unit="g"
+            <View style={[styles.card, cardSurfaceStyle]}>
+              <ThemedText variant="headline">Detail Asupan</ThemedText>
+              <MealSlotSelector value={mealType} onChange={setMealType} compact />
+
+              <View style={styles.field}>
+                <ThemedText variant="caption">Nama Makanan</ThemedText>
+                <TextInput
+                  value={foodName}
+                  onChangeText={(text) => {
+                    setFoodName(text);
+                    setManualSource("manual");
+                  }}
+                  placeholder="Misal: Nasi Ayam Bakar"
+                  placeholderTextColor={palette.textSubtle}
+                  style={[styles.input, inputSurfaceStyle]}
+                />
+              </View>
+
+              <View style={styles.twoCol}>
+                <View style={[styles.field, styles.flexOne]}>
+                  <ThemedText variant="caption">Porsi</ThemedText>
+                  <TextInput
+                    value={portionLabel}
+                    onChangeText={setPortionLabel}
+                    placeholder="1 piring"
+                    placeholderTextColor={palette.textSubtle}
+                    style={[styles.input, inputSurfaceStyle]}
                   />
                 </View>
-
-                <Button
-                  title="Simpan Produk Ini"
-                  loading={saving}
-                  onPress={() =>
-                    void handleSaveBarcodeProduct(barcodeResult.product)
-                  }
-                />
+                <View style={[styles.field, styles.flexOne]}>
+                  <ThemedText variant="caption">Kalori (kkal)</ThemedText>
+                  <TextInput
+                    value={caloriesText}
+                    onChangeText={setCaloriesText}
+                    keyboardType="numeric"
+                    placeholder="450"
+                    placeholderTextColor={palette.textSubtle}
+                    style={[styles.input, inputSurfaceStyle]}
+                  />
+                </View>
               </View>
-            ) : null}
 
-            {barcodeResult?.status === "not_found" ? (
-              <View
-                style={[
-                  styles.errorBanner,
-                  { backgroundColor: brand.dangerSoft },
-                ]}
-              >
-                <ThemedText variant="subhead" style={{ color: brand.danger }}>
-                  Barcode {barcodeResult.barcode} belum ada di Open Food Facts.
-                  Silakan catat lewat tab Manual.
-                </ThemedText>
+              <View style={styles.twoCol}>
+                <View style={[styles.field, styles.flexOne]}>
+                  <ThemedText variant="caption">Protein (g)</ThemedText>
+                  <TextInput
+                    value={proteinText}
+                    onChangeText={setProteinText}
+                    keyboardType="decimal-pad"
+                    placeholderTextColor={palette.textSubtle}
+                    style={[styles.input, inputSurfaceStyle]}
+                  />
+                </View>
+                <View style={[styles.field, styles.flexOne]}>
+                  <ThemedText variant="caption">Karbo (g)</ThemedText>
+                  <TextInput
+                    value={carbsText}
+                    onChangeText={setCarbsText}
+                    keyboardType="decimal-pad"
+                    placeholderTextColor={palette.textSubtle}
+                    style={[styles.input, inputSurfaceStyle]}
+                  />
+                </View>
+                <View style={[styles.field, styles.flexOne]}>
+                  <ThemedText variant="caption">Lemak (g)</ThemedText>
+                  <TextInput
+                    value={fatText}
+                    onChangeText={setFatText}
+                    keyboardType="decimal-pad"
+                    placeholderTextColor={palette.textSubtle}
+                    style={[styles.input, inputSurfaceStyle]}
+                  />
+                </View>
               </View>
-            ) : null}
+              {errorText ? (
+                <View
+                  style={[
+                    styles.errorBanner,
+                    {
+                      backgroundColor: palette.dangerSoft,
+                      borderColor: palette.danger,
+                    },
+                  ]}
+                >
+                  <ThemedText variant="subhead" style={{ color: palette.danger }}>
+                    {errorText}
+                  </ThemedText>
+                </View>
+              ) : null}
 
-            {barcodeResult?.status === "error" ? (
-              <View
-                style={[
-                  styles.errorBanner,
-                  { backgroundColor: brand.dangerSoft },
-                ]}
-              >
-                <ThemedText variant="subhead" style={{ color: brand.danger }}>
-                  {barcodeResult.message}
-                </ThemedText>
-              </View>
-            ) : null}
-          </View>
-        </ScrollView>
-      ) : null}
-
-      {/* Mode 3: Manual & Quick Presets */}
-      {mode === "manual" ? (
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.container}
-        >
-          <View style={styles.card}>
-            <ThemedText variant="headline">Pilihan Cepat</ThemedText>
-            <View style={styles.chipWrap}>
-              {QUICK_FOOD_PRESETS.map((preset) => {
-                const active = selectedPreset?.name === preset.name;
-                return (
-                  <Pressable
-                    key={preset.name}
-                    onPress={() => applyPreset(preset, 1)}
-                    style={[
-                      styles.presetChip,
-                      active && {
-                        backgroundColor: brand.accentSoft,
-                        borderColor: brand.accent,
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="subhead"
-                      style={{
-                        fontWeight: "600",
-                        color: active ? brand.accentText : colors.label,
-                      }}
-                    >
-                      {preset.name}
-                    </ThemedText>
-                    <ThemedText
-                      variant="caption"
-                      style={active ? { color: brand.accentText } : undefined}
-                    >
-                      {preset.calories} kkal
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {selectedPreset ? (
-              <View style={styles.multiplierRow}>
-                <ThemedText variant="caption">Skala Porsi:</ThemedText>
-                {MULTIPLIERS.map((factor) => {
-                  const active = presetMultiplier === factor;
-                  return (
-                    <Pressable
-                      key={factor}
-                      onPress={() => applyPreset(selectedPreset, factor)}
-                      style={[
-                        styles.scaleBtn,
-                        active && {
-                          backgroundColor: brand.accent,
-                          borderColor: brand.accent,
-                        },
-                      ]}
-                    >
-                      <ThemedText
-                        variant="caption"
-                        style={{
-                          color: active ? colors.onTint : colors.label,
-                          fontWeight: "600",
-                        }}
-                      >
-                        {factor}x
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.card}>
-            <ThemedText variant="headline">Detail Asupan</ThemedText>
-
-            <View style={styles.field}>
-              <ThemedText variant="caption">Nama Makanan</ThemedText>
-              <TextInput
-                value={foodName}
-                onChangeText={(text) => {
-                  setFoodName(text);
-                  setSource("manual");
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: saveAsQuickPick }}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setSaveAsQuickPick((prev) => !prev);
                 }}
-                placeholder="Misal: Nasi Ayam Bakar"
-                placeholderTextColor={colors.secondaryLabel}
-                style={styles.input}
+                style={({ pressed }) => [
+                  styles.quickSaveToggle,
+                  {
+                    backgroundColor: saveAsQuickPick
+                      ? palette.accentSoft
+                      : palette.surfaceElevated,
+                    borderColor: saveAsQuickPick
+                      ? palette.accent
+                      : palette.border,
+                  },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <PlatformIcon
+                  sf={saveAsQuickPick ? "checkmark.circle.fill" : "circle"}
+                  material={
+                    saveAsQuickPick ? "check-circle" : "radio-button-unchecked"
+                  }
+                  size={18}
+                  color={saveAsQuickPick ? palette.accent : palette.textMuted}
+                />
+                <ThemedText
+                  variant="subhead"
+                  style={{
+                    color: saveAsQuickPick ? palette.accentText : palette.text,
+                    fontWeight: "600",
+                  }}
+                >
+                  Simpan juga ke Pilihan Cepat
+                </ThemedText>
+              </Pressable>
+
+              <Button
+                title={`Simpan ke ${activeMealLabel}`}
+                size="lg"
+                loading={saving}
+                onPress={() => void handleSaveManual()}
               />
             </View>
-
-            <View style={styles.twoCol}>
-              <View style={[styles.field, styles.flexOne]}>
-                <ThemedText variant="caption">Porsi</ThemedText>
-                <TextInput
-                  value={portionLabel}
-                  onChangeText={setPortionLabel}
-                  placeholder="1 piring"
-                  placeholderTextColor={colors.secondaryLabel}
-                  style={styles.input}
-                />
-              </View>
-              <View style={[styles.field, styles.flexOne]}>
-                <ThemedText variant="caption">Kalori (kkal)</ThemedText>
-                <TextInput
-                  value={caloriesText}
-                  onChangeText={setCaloriesText}
-                  keyboardType="numeric"
-                  placeholder="450"
-                  placeholderTextColor={colors.secondaryLabel}
-                  style={styles.input}
-                />
-              </View>
-            </View>
-
-            <View style={styles.twoCol}>
-              <View style={[styles.field, styles.flexOne]}>
-                <ThemedText variant="caption">Protein (g)</ThemedText>
-                <TextInput
-                  value={proteinText}
-                  onChangeText={setProteinText}
-                  keyboardType="decimal-pad"
-                  style={styles.input}
-                />
-              </View>
-              <View style={[styles.field, styles.flexOne]}>
-                <ThemedText variant="caption">Karbo (g)</ThemedText>
-                <TextInput
-                  value={carbsText}
-                  onChangeText={setCarbsText}
-                  keyboardType="decimal-pad"
-                  style={styles.input}
-                />
-              </View>
-              <View style={[styles.field, styles.flexOne]}>
-                <ThemedText variant="caption">Lemak (g)</ThemedText>
-                <TextInput
-                  value={fatText}
-                  onChangeText={setFatText}
-                  keyboardType="decimal-pad"
-                  style={styles.input}
-                />
-              </View>
-            </View>
-          </View>
-
-          {errorText ? (
-            <View
-              style={[
-                styles.errorBanner,
-                { backgroundColor: brand.dangerSoft },
-              ]}
-            >
-              <ThemedText variant="subhead" style={{ color: brand.danger }}>
-                {errorText}
-              </ThemedText>
-            </View>
-          ) : null}
-
-          <Button
-            title="Simpan ke Catatan Harian"
-            size="lg"
-            loading={saving}
-            onPress={() => void handleSaveManual()}
-          />
-        </ScrollView>
-      ) : null}
-    </View>
-  );
-}
-
-function MacroBox({
-  label,
-  value,
-  unit,
-}: {
-  label: string;
-  value: string;
-  unit: string;
-}) {
-  return (
-    <View style={styles.macroBox}>
-      <ThemedText variant="caption">{label}</ThemedText>
-      <ThemedText variant="headline">{value}</ThemedText>
-      <ThemedText variant="caption">{unit}</ThemedText>
+          </ScrollView>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -937,168 +959,126 @@ function MacroBox({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.systemBackground,
   },
   flexOne: {
     flex: 1,
   },
-  topHeader: {
-    backgroundColor: colors.secondarySystemBackground,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm + 4,
-    paddingBottom: spacing.sm + 2,
-    gap: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.separator,
-  },
-  modeRow: {
-    flexDirection: "row",
-    backgroundColor: colors.systemBackground,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    padding: 3,
-    gap: 4,
-  },
-  modeTab: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: spacing.xs + 4,
-    borderRadius: radius.sm,
-    borderCurve: "continuous",
-  },
-  mealRow: {
-    gap: spacing.xs + 2,
-  },
-  mealChip: {
-    paddingVertical: spacing.xs + 2,
-    paddingHorizontal: spacing.sm + 4,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.separator,
-  },
-  searchSection: {
-    padding: spacing.md,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  searchBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.secondarySystemBackground,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: colors.separator,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.xs + 2,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    color: colors.label,
-    paddingVertical: spacing.xs + 2,
-  },
-  categoryRow: {
-    gap: spacing.xs + 2,
-  },
-  listContent: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.xxl,
-    gap: spacing.sm,
-  },
-  tkpiRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: colors.secondarySystemBackground,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  tkpiInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  tkpiRight: {
-    alignItems: "flex-end",
-  },
-  emptyListBox: {
-    padding: spacing.xl,
-    alignItems: "center",
-    gap: spacing.sm,
-  },
   container: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs + 2,
     gap: spacing.md,
-    paddingBottom: spacing.xxl,
+    paddingBottom: spacing.xl,
+  },
+  topModeWrap: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
   },
   card: {
-    backgroundColor: colors.secondarySystemBackground,
     borderRadius: radius.lg,
     borderCurve: "continuous",
+    borderWidth: 1,
     padding: spacing.md,
-    gap: spacing.sm + 4,
+    gap: spacing.sm + 2,
   },
   rowBetween: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-  },
-  nutritionGrid: {
-    flexDirection: "row",
     gap: spacing.sm,
   },
-  macroBox: {
-    flex: 1,
-    backgroundColor: colors.systemBackground,
+  cameraShortcutBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  input: {
+    borderWidth: 1,
     borderRadius: radius.md,
     borderCurve: "continuous",
-    padding: spacing.sm,
-    alignItems: "center",
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: spacing.sm + 2,
+    fontSize: 16,
   },
-  barcodeRow: {
+  multilineInput: {
+    minHeight: 88,
+  },
+  exampleToggleRow: {
     flexDirection: "row",
-    gap: spacing.sm,
     alignItems: "center",
-  },
-  centerMini: {
-    alignItems: "center",
-    paddingVertical: spacing.sm,
-    gap: spacing.xs,
-  },
-  foundBox: {
-    gap: spacing.sm + 2,
-    paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.separator,
+    gap: 4,
+    alignSelf: "flex-start",
   },
   chipWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
+    alignItems: "center",
   },
-  presetChip: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm + 4,
+  exampleChip: {
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.sm + 2,
     borderRadius: radius.md,
-    borderCurve: "continuous",
     borderWidth: 1,
-    borderColor: colors.separator,
-    gap: 2,
   },
-  multiplierRow: {
+  centerMini: {
+    alignItems: "center",
+    paddingVertical: spacing.lg,
+    gap: spacing.xs + 2,
+  },
+  rowIcon: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  presetChipRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingLeft: spacing.sm + 4,
+    paddingRight: spacing.xs + 2,
+    paddingVertical: spacing.xs + 2,
+    gap: spacing.xs + 2,
+  },
+  presetChipBody: {
+    gap: 1,
+  },
+  presetDeleteBtn: {
+    padding: 4,
+  },
+  historySuggestBox: {
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs + 2,
+  },
+  historySuggestChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  quickSaveToggle: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: spacing.sm + 2,
   },
   scaleBtn: {
     paddingVertical: spacing.xs + 2,
     paddingHorizontal: spacing.sm + 4,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.separator,
   },
   field: {
     gap: spacing.xs,
@@ -1107,23 +1087,28 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
   },
-  input: {
+  modeRow: {
+    flexDirection: "row",
+    borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.separator,
-    borderRadius: radius.sm,
-    borderCurve: "continuous",
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm + 2,
-    fontSize: 16,
-    color: colors.label,
-    backgroundColor: colors.systemBackground,
+    padding: 3,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    alignItems: "center",
   },
   errorBanner: {
-    padding: spacing.md,
     borderRadius: radius.md,
-    borderCurve: "continuous",
+    borderWidth: 1,
+    padding: spacing.sm + 4,
+  },
+  tabularNum: {
+    fontVariant: ["tabular-nums"],
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
 });

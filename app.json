@@ -1,18 +1,20 @@
 {
   "expo": {
-    "name": "Swaboga",
-    "slug": "swaboga",
+    "name": "Kaloop",
+    "slug": "kaloop",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "swaboga",
+    "scheme": "kaloop",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.kaloop.app"
     },
     "android": {
+      "package": "com.kaloop.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0B0E14",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -38,15 +40,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Swaboga memerlukan akses kamera untuk memindai barcode kemasan makanan.",
+          "cameraPermission": "Kaloop memerlukan akses kamera untuk memindai barcode kemasan makanan.",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Swaboga memerlukan akses galeri foto untuk memilih gambar makanan.",
-          "cameraPermission": "Swaboga memerlukan akses kamera untuk memotret makanan.",
+          "photosPermission": "Kaloop memerlukan akses galeri foto untuk memilih gambar makanan.",
+          "cameraPermission": "Kaloop memerlukan akses kamera untuk memotret makanan.",
           "microphonePermission": false
         }
       ],
@@ -54,13 +56,42 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0B0E14",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 120
         }
       ],
-      "expo-sqlite",
-      "expo-secure-store"
+      [
+        "expo-notifications",
+        {
+          "color": "#22C55E",
+          "defaultChannel": "meal-reminders",
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.kaloop.app.widgets",
+          "groupIdentifier": "group.com.kaloop.app",
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "KaloopDailyWidget",
+              "displayName": "Kaloop Hari Ini",
+              "description": "Pantau sisa kalori, protein, air minum, dan streak langsung dari layar utama.",
+              "ios": {
+                "contentMarginsDisabled": true,
+                "supportedFamilies": ["systemSmall", "systemMedium"]
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2
+              }
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,43 +13,39 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/button";
+import { MealSlotSelector } from "@/components/meal-slot-selector";
 import { PlatformIcon } from "@/components/platform-icon";
 import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
+import { useAppTheme } from "@/hooks/use-theme-mode";
+import { useToast } from "@/hooks/use-toast";
 import {
   type BarcodeLookupResult,
   type BarcodeProduct,
   fetchProductByBarcode,
 } from "@/services/open-food-facts";
-import { colors, radius, spacing, useBrandColors } from "@/theme";
+import { radius, spacing } from "@/theme";
 import type { MealType } from "@/types/nutrition";
-import { MEAL_OPTIONS } from "@/utils/nutrition";
+import {
+  triggerSelectionHaptic,
+  triggerSuccessHaptic,
+} from "@/utils/haptics";
+import { goBackOrHome } from "@/utils/navigation";
+import { parseMealParamOrDefault } from "@/utils/my-foods";
 
 const MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
-
-function parseMealParam(value: string | string[] | undefined): MealType {
-  const candidate = Array.isArray(value) ? value[0] : value;
-  if (
-    candidate === "breakfast" ||
-    candidate === "lunch" ||
-    candidate === "dinner" ||
-    candidate === "snack"
-  ) {
-    return candidate;
-  }
-  return "lunch";
-}
 
 export function BarcodeScannerScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ meal?: string }>();
   const insets = useSafeAreaInsets();
-  const brand = useBrandColors();
+  const { palette } = useAppTheme();
+  const { showToast } = useToast();
   const { selectedDate, addFoodLog } = useSwaboga();
   const [permission, requestPermission] = useCameraPermissions();
 
   const [mealType, setMealType] = useState<MealType>(() =>
-    parseMealParam(params.meal)
+    parseMealParamOrDefault(params.meal)
   );
   const [manualCode, setManualCode] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
@@ -105,11 +102,9 @@ export function BarcodeScannerScreen() {
         source: "barcode",
         notes: `Barcode: ${product.barcode}`,
       });
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace("/");
-      }
+      triggerSuccessHaptic();
+      showToast(`${product.name} tersimpan dari barcode.`);
+      goBackOrHome(router);
     } catch (err) {
       setSaveError(
         err instanceof Error ? err.message : "Gagal menyimpan produk."
@@ -121,7 +116,6 @@ export function BarcodeScannerScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Camera viewport */}
       <View style={styles.cameraContainer}>
         {permission?.granted ? (
           <CameraView
@@ -139,17 +133,17 @@ export function BarcodeScannerScreen() {
               sf="barcode.viewfinder"
               material="qr-code-scanner"
               size={44}
-              color={colors.onTint}
+              color="#FFFFFF"
             />
             <ThemedText
               variant="headline"
-              style={{ color: colors.onTint, textAlign: "center" }}
+              style={{ color: "#FFFFFF", textAlign: "center" }}
             >
               Akses Kamera Diperlukan
             </ThemedText>
             <ThemedText
               variant="caption"
-              style={{ color: colors.onTint, textAlign: "center", opacity: 0.85 }}
+              style={{ color: "#FFFFFF", textAlign: "center", opacity: 0.82 }}
             >
               Izinkan kamera untuk memindai barcode kemasan, atau ketik nomor
               barcode di bawah.
@@ -161,28 +155,36 @@ export function BarcodeScannerScreen() {
           </View>
         )}
 
-        {/* Top overlay controls */}
-        <View style={[styles.topControls, { paddingTop: insets.top + spacing.sm }]}>
+        <View
+          style={[styles.topControls, { paddingTop: insets.top + spacing.sm }]}
+        >
           <Pressable
-            accessibilityLabel="Tutup pemindai"
-            onPress={() => router.back()}
+            accessibilityLabel="Kembali"
+            hitSlop={8}
+            onPress={() => {
+              triggerSelectionHaptic();
+              goBackOrHome(router);
+            }}
             style={({ pressed }) => [styles.overlayBtn, pressed && styles.pressed]}
           >
             <PlatformIcon
-              sf="xmark"
-              material="close"
+              sf="chevron.left"
+              material="arrow-back"
               size={22}
-              color={colors.onTint}
+              color="#FFFFFF"
             />
           </Pressable>
 
-          {permission?.granted ? (
+          {Platform.OS !== "web" && permission?.granted ? (
             <Pressable
               accessibilityLabel="Nyalakan atau matikan lampu kilat"
-              onPress={() => setTorchOn((v) => !v)}
+              onPress={() => {
+                triggerSelectionHaptic();
+                setTorchOn((v) => !v);
+              }}
               style={({ pressed }) => [
                 styles.overlayBtn,
-                torchOn && { backgroundColor: brand.accent },
+                torchOn && { backgroundColor: palette.accent },
                 pressed && styles.pressed,
               ]}
             >
@@ -190,7 +192,7 @@ export function BarcodeScannerScreen() {
                 sf={torchOn ? "bolt.fill" : "bolt.slash"}
                 material={torchOn ? "flash-on" : "flash-off"}
                 size={22}
-                color={colors.onTint}
+                color={torchOn ? palette.onTint : "#FFFFFF"}
               />
             </Pressable>
           ) : null}
@@ -198,7 +200,9 @@ export function BarcodeScannerScreen() {
 
         {permission?.granted && !lookupResult ? (
           <View style={styles.reticleWrap} pointerEvents="none">
-            <View style={styles.reticle} />
+            <View
+              style={[styles.reticle, { borderColor: palette.accentBright }]}
+            />
             <ThemedText variant="caption" style={styles.reticleHint}>
               Arahkan barcode kemasan ke dalam kotak
             </ThemedText>
@@ -206,10 +210,15 @@ export function BarcodeScannerScreen() {
         ) : null}
       </View>
 
-      {/* Bottom sheet area for manual entry or scanned result */}
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        style={styles.bottomSheet}
+        style={[
+          styles.bottomSheet,
+          {
+            backgroundColor: palette.surface,
+            borderTopColor: palette.border,
+          },
+        ]}
         contentContainerStyle={[
           styles.bottomContent,
           { paddingBottom: Math.max(insets.bottom, spacing.md) },
@@ -217,7 +226,7 @@ export function BarcodeScannerScreen() {
       >
         {lookingUp ? (
           <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color={brand.accent} />
+            <ActivityIndicator size="large" color={palette.accent} />
             <ThemedText variant="subhead">
               Mencari produk di Open Food Facts...
             </ThemedText>
@@ -225,11 +234,17 @@ export function BarcodeScannerScreen() {
         ) : lookupResult?.status === "found" ? (
           <View style={styles.resultBox}>
             <View style={styles.rowBetween}>
-              <ThemedText variant="caption" style={{ color: brand.accentText, fontWeight: "700" }}>
+              <ThemedText
+                variant="caption"
+                style={{ color: palette.accentText, fontWeight: "700" }}
+              >
                 PRODUK DITEMUKAN · #{lookupResult.product.barcode}
               </ThemedText>
               <Pressable onPress={resetScanner}>
-                <ThemedText variant="caption" style={{ color: brand.accentText }}>
+                <ThemedText
+                  variant="caption"
+                  style={{ color: palette.accentText, fontWeight: "600" }}
+                >
                   Scan Ulang
                 </ThemedText>
               </Pressable>
@@ -245,21 +260,25 @@ export function BarcodeScannerScreen() {
                 label="Kalori"
                 value={`${Math.round(lookupResult.product.calories * multiplier)}`}
                 unit="kkal"
+                tint={palette.accentText}
               />
               <StatBox
                 label="Protein"
                 value={`${Math.round(lookupResult.product.proteinG * multiplier * 10) / 10}`}
                 unit="g"
+                tint={palette.protein}
               />
               <StatBox
                 label="Karbo"
                 value={`${Math.round(lookupResult.product.carbsG * multiplier * 10) / 10}`}
                 unit="g"
+                tint={palette.carbs}
               />
               <StatBox
                 label="Lemak"
                 value={`${Math.round(lookupResult.product.fatG * multiplier * 10) / 10}`}
                 unit="g"
+                tint={palette.fat}
               />
             </View>
 
@@ -270,19 +289,24 @@ export function BarcodeScannerScreen() {
                 return (
                   <Pressable
                     key={factor}
-                    onPress={() => setMultiplier(factor)}
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      setMultiplier(factor);
+                    }}
                     style={[
                       styles.chip,
-                      active && {
-                        backgroundColor: brand.accent,
-                        borderColor: brand.accent,
+                      {
+                        backgroundColor: active
+                          ? palette.accent
+                          : palette.surfaceElevated,
+                        borderColor: active ? palette.accent : palette.border,
                       },
                     ]}
                   >
                     <ThemedText
                       variant="caption"
                       style={{
-                        color: active ? colors.onTint : colors.label,
+                        color: active ? palette.onTint : palette.text,
                         fontWeight: "600",
                       }}
                     >
@@ -293,37 +317,14 @@ export function BarcodeScannerScreen() {
               })}
             </View>
 
-            <View style={styles.chipRow}>
-              {MEAL_OPTIONS.map((opt) => {
-                const active = mealType === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => setMealType(opt.value)}
-                    style={[
-                      styles.chip,
-                      active && {
-                        backgroundColor: brand.accentSoft,
-                        borderColor: brand.accent,
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="caption"
-                      style={{
-                        color: active ? brand.accentText : colors.label,
-                        fontWeight: "600",
-                      }}
-                    >
-                      {opt.label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <MealSlotSelector
+              value={mealType}
+              onChange={setMealType}
+              compact
+            />
 
             {saveError ? (
-              <ThemedText variant="caption" style={{ color: brand.danger }}>
+              <ThemedText variant="caption" style={{ color: palette.danger }}>
                 {saveError}
               </ThemedText>
             ) : null}
@@ -340,10 +341,13 @@ export function BarcodeScannerScreen() {
               <View
                 style={[
                   styles.alertCard,
-                  { backgroundColor: brand.dangerSoft },
+                  {
+                    backgroundColor: palette.dangerSoft,
+                    borderColor: palette.danger,
+                  },
                 ]}
               >
-                <ThemedText variant="subhead" style={{ color: brand.danger }}>
+                <ThemedText variant="subhead" style={{ color: palette.danger }}>
                   Barcode {lookupResult.barcode} belum terdaftar di Open Food
                   Facts.
                 </ThemedText>
@@ -372,10 +376,13 @@ export function BarcodeScannerScreen() {
               <View
                 style={[
                   styles.alertCard,
-                  { backgroundColor: brand.dangerSoft },
+                  {
+                    backgroundColor: palette.dangerSoft,
+                    borderColor: palette.danger,
+                  },
                 ]}
               >
-                <ThemedText variant="subhead" style={{ color: brand.danger }}>
+                <ThemedText variant="subhead" style={{ color: palette.danger }}>
                   {lookupResult.message}
                 </ThemedText>
                 <Button
@@ -394,8 +401,16 @@ export function BarcodeScannerScreen() {
                 onChangeText={setManualCode}
                 keyboardType="numeric"
                 placeholder="Contoh: 8998866200578"
-                placeholderTextColor={colors.secondaryLabel}
-                style={[styles.input, styles.flexOne]}
+                placeholderTextColor={palette.textSubtle}
+                style={[
+                  styles.input,
+                  styles.flexOne,
+                  {
+                    backgroundColor: palette.surfaceElevated,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
               />
               <Button
                 title="Cari"
@@ -413,15 +428,32 @@ function StatBox({
   label,
   value,
   unit,
+  tint,
 }: {
   label: string;
   value: string;
   unit: string;
+  tint: string;
 }) {
+  const { palette } = useAppTheme();
+
   return (
-    <View style={styles.statBox}>
+    <View
+      style={[
+        styles.statBox,
+        {
+          backgroundColor: palette.surfaceElevated,
+          borderColor: palette.border,
+        },
+      ]}
+    >
       <ThemedText variant="caption">{label}</ThemedText>
-      <ThemedText variant="headline">{value}</ThemedText>
+      <ThemedText
+        variant="headline"
+        style={[styles.tabularNum, { color: tint }]}
+      >
+        {value}
+      </ThemedText>
       <ThemedText variant="caption">{unit}</ThemedText>
     </View>
   );
@@ -443,7 +475,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.sm,
-    backgroundColor: "#111827",
+    backgroundColor: "#0B0E14",
   },
   topControls: {
     position: "absolute",
@@ -454,10 +486,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   overlayBtn: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: radius.full,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: "rgba(0,0,0,0.58)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -469,22 +501,21 @@ const styles = StyleSheet.create({
     width: 240,
     height: 130,
     borderWidth: 2,
-    borderColor: "#4ADE80",
     borderRadius: radius.md,
     backgroundColor: "rgba(255,255,255,0.05)",
   },
   reticleHint: {
     color: "#FFFFFF",
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: "rgba(0,0,0,0.58)",
     paddingHorizontal: spacing.sm + 4,
     paddingVertical: spacing.xs,
     borderRadius: radius.full,
   },
   bottomSheet: {
     maxHeight: "52%",
-    backgroundColor: colors.secondarySystemBackground,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
   },
   bottomContent: {
     padding: spacing.md,
@@ -509,11 +540,14 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    backgroundColor: colors.systemBackground,
     borderRadius: radius.md,
     borderCurve: "continuous",
+    borderWidth: 1,
     padding: spacing.sm,
     alignItems: "center",
+  },
+  tabularNum: {
+    fontVariant: ["tabular-nums"],
   },
   chipRow: {
     flexDirection: "row",
@@ -526,7 +560,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm + 2,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.separator,
   },
   manualBox: {
     gap: spacing.sm,
@@ -535,6 +568,7 @@ const styles = StyleSheet.create({
     padding: spacing.sm + 4,
     borderRadius: radius.md,
     borderCurve: "continuous",
+    borderWidth: 1,
     gap: spacing.sm,
   },
   alertActions: {
@@ -551,14 +585,11 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: colors.separator,
     borderRadius: radius.sm,
     borderCurve: "continuous",
     paddingHorizontal: spacing.sm + 4,
     paddingVertical: spacing.sm + 2,
     fontSize: 16,
-    color: colors.label,
-    backgroundColor: colors.systemBackground,
   },
   pressed: {
     opacity: 0.7,

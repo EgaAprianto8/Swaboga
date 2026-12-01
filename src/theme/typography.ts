@@ -1,12 +1,10 @@
 import { TextStyle } from "react-native";
 
-import { colors } from "./colors";
-
 export const type = {
-  largeTitle: { fontSize: 32, fontWeight: "700", color: colors.label },
-  title: { fontSize: 22, fontWeight: "600", color: colors.label },
-  headline: { fontSize: 17, fontWeight: "600", color: colors.label },
-  body: { fontSize: 16, fontWeight: "400", color: colors.label },
-  subhead: { fontSize: 14, fontWeight: "400", color: colors.secondaryLabel },
-  caption: { fontSize: 12, fontWeight: "400", color: colors.secondaryLabel },
+  largeTitle: { fontSize: 32, fontWeight: "700", letterSpacing: -0.5 },
+  title: { fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
+  headline: { fontSize: 16, fontWeight: "600", letterSpacing: -0.1 },
+  body: { fontSize: 15, fontWeight: "400" },
+  subhead: { fontSize: 13, fontWeight: "400" },
+  caption: { fontSize: 12, fontWeight: "400" },
 } as const satisfies Record<string, TextStyle>;

@@ -1,4 +1,4 @@
-# Swaboga
+# Kaloop
 
 Aplikasi pemantau kebutuhan kalori dan nutrisi harian berbasis mobile dengan pencatatan asupan makanan, estimasi gizi dari foto makanan, serta referensi komposisi pangan lokal Indonesia.
 

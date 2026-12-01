@@ -1,7 +1,19 @@
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 
 const GEMINI_KEY_STORAGE = "swaboga_gemini_api_key";
+
+export const GEMINI_AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey";
+
+/** Opens Google AI Studio API Key creation page in the system browser. */
+export async function openGeminiApiKeyPage(): Promise<boolean> {
+  try {
+    await Linking.openURL(GEMINI_AI_STUDIO_KEY_URL);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function getStoredGeminiApiKey(): Promise<string | null> {
   if (Platform.OS === "web") {

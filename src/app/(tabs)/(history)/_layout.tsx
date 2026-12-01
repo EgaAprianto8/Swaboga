@@ -1,9 +1,9 @@
 import { Stack } from "expo-router";
 
+export const unstable_settings = {
+  anchor: "calendar",
+};
+
 export default function HistoryStackLayout() {
-  return (
-    <Stack>
-      <Stack.Screen name="index" options={{ title: "Riwayat" }} />
-    </Stack>
-  );
+  return <Stack screenOptions={{ headerShown: false }} />;
 }

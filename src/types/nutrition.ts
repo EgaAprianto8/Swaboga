@@ -11,7 +11,13 @@ export type GoalType = "lose" | "maintain" | "gain";
 
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
-export type FoodSource = "manual" | "preset" | "tkpi" | "barcode" | "scan";
+export type FoodSource =
+  | "manual"
+  | "preset"
+  | "tkpi"
+  | "barcode"
+  | "scan"
+  | "ai_text";
 
 export interface ProfileInput {
   name: string;
@@ -58,6 +64,18 @@ export interface FoodLog extends NewFoodLogInput {
   createdAt: string;
 }
 
+export interface QuickFoodCandidate {
+  foodName: string;
+  portionLabel: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  source: FoodSource;
+  useCount: number;
+  lastUsedAt: string;
+}
+
 export interface WeightLog {
   id: number;
   dateKey: string;
@@ -81,4 +99,21 @@ export interface DailySummary {
   totalFatG: number;
   waterMl: number;
   remainingCalories: number;
+}
+
+export type ReminderSlotId = "breakfast" | "lunch" | "dinner" | "water";
+
+export interface MealReminderSchedule {
+  id: ReminderSlotId;
+  label: string;
+  description: string;
+  hour: number;
+  minute: number;
+  enabled: boolean;
+  mealType?: MealType;
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  schedules: MealReminderSchedule[];
 }
