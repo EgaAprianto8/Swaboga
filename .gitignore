@@ -31,7 +31,18 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
+
+# local tooling & editor configs
+.agents/
+.agent/
+.gemini/
+.claude/
+AGENTS.md
+GEMINI.md
+CLAUDE.md
 
 # typescript
 *.tsbuildinfo
