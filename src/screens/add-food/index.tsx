@@ -11,6 +11,7 @@ import {
 
 import { AiFoodAnalysisView } from "@/components/ai-analysis-result";
 import { Button } from "@/components/button";
+import { FoodIconBadge } from "@/components/food-visuals";
 import { MealSlotSelector } from "@/components/meal-slot-selector";
 import { MyFoodsStrip } from "@/components/my-foods-strip";
 import { PlatformIcon } from "@/components/platform-icon";
@@ -677,23 +678,34 @@ export function AddFoodScreen({
                           onPress={() => applyPreset(preset, 1)}
                           style={styles.presetChipBody}
                         >
-                          <ThemedText
-                            variant="subhead"
-                            style={{
-                              fontWeight: "600",
-                              color: active ? palette.accentText : palette.text,
-                            }}
-                          >
-                            {preset.name}
-                          </ThemedText>
-                          <ThemedText
-                            variant="caption"
-                            style={
-                              active ? { color: palette.accentText } : undefined
-                            }
-                          >
-                            {preset.portionLabel} · {preset.calories} kkal
-                          </ThemedText>
+                          <View style={styles.presetChipInner}>
+                            <FoodIconBadge foodName={preset.name} size={28} />
+                            <View style={styles.presetChipTextCol}>
+                              <ThemedText
+                                variant="subhead"
+                                style={{
+                                  fontWeight: "600",
+                                  color: active
+                                    ? palette.accentText
+                                    : palette.text,
+                                }}
+                                numberOfLines={1}
+                              >
+                                {preset.name}
+                              </ThemedText>
+                              <ThemedText
+                                variant="caption"
+                                style={
+                                  active
+                                    ? { color: palette.accentText }
+                                    : undefined
+                                }
+                                numberOfLines={1}
+                              >
+                                {preset.portionLabel} · {preset.calories} kkal
+                              </ThemedText>
+                            </View>
+                          </View>
                         </Pressable>
 
                         <Pressable
@@ -761,15 +773,16 @@ export function AddFoodScreen({
                           pressed && styles.pressed,
                         ]}
                       >
-                        <PlatformIcon
-                          sf="plus"
-                          material="add"
-                          size={14}
-                          color={palette.accentText}
-                        />
+                        <FoodIconBadge foodName={cand.foodName} size={20} />
                         <ThemedText variant="caption" style={{ fontWeight: "600" }}>
                           {cand.foodName} ({cand.calories} kkal)
                         </ThemedText>
+                        <PlatformIcon
+                          sf="plus"
+                          material="add"
+                          size={13}
+                          color={palette.accentText}
+                        />
                       </Pressable>
                     ))}
                   </View>
@@ -819,16 +832,22 @@ export function AddFoodScreen({
 
               <View style={styles.field}>
                 <ThemedText variant="caption">Nama Makanan</ThemedText>
-                <TextInput
-                  value={foodName}
-                  onChangeText={(text) => {
-                    setFoodName(text);
-                    setManualSource("manual");
-                  }}
-                  placeholder="Misal: Nasi Ayam Bakar"
-                  placeholderTextColor={palette.textSubtle}
-                  style={[styles.input, inputSurfaceStyle]}
-                />
+                <View style={styles.foodNameInputRow}>
+                  <FoodIconBadge
+                    foodName={foodName.trim() || "Makanan"}
+                    size={38}
+                  />
+                  <TextInput
+                    value={foodName}
+                    onChangeText={(text) => {
+                      setFoodName(text);
+                      setManualSource("manual");
+                    }}
+                    placeholder="Misal: Nasi Ayam Bakar"
+                    placeholderTextColor={palette.textSubtle}
+                    style={[styles.input, styles.flexOne, inputSurfaceStyle]}
+                  />
+                </View>
               </View>
 
               <View style={styles.twoCol}>
@@ -1047,6 +1066,20 @@ const styles = StyleSheet.create({
   },
   presetChipBody: {
     gap: 1,
+  },
+  presetChipInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs + 2,
+  },
+  presetChipTextCol: {
+    gap: 1,
+    maxWidth: 180,
+  },
+  foodNameInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
   },
   presetDeleteBtn: {
     padding: 4,

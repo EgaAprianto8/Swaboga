@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import type {
   DailyTrendPoint,
   FoodLog,
+  FoodLogUpdateInput,
   FoodSource,
   MealType,
   NewFoodLogInput,
@@ -14,6 +15,37 @@ import type {
 import { calculateNutritionTargets } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
 
+function applyFoodLogPatch(current: FoodLog, patch: FoodLogUpdateInput): FoodLog {
+  return {
+    ...current,
+    mealType: patch.mealType ?? current.mealType,
+    foodName:
+      patch.foodName !== undefined
+        ? patch.foodName.trim() || current.foodName
+        : current.foodName,
+    portionLabel:
+      patch.portionLabel !== undefined
+        ? patch.portionLabel.trim() || current.portionLabel
+        : current.portionLabel,
+    calories:
+      patch.calories !== undefined && Number.isFinite(patch.calories)
+        ? Math.max(0, Math.round(patch.calories))
+        : current.calories,
+    proteinG:
+      patch.proteinG !== undefined && Number.isFinite(patch.proteinG)
+        ? Math.max(0, Math.round(patch.proteinG * 10) / 10)
+        : current.proteinG,
+    carbsG:
+      patch.carbsG !== undefined && Number.isFinite(patch.carbsG)
+        ? Math.max(0, Math.round(patch.carbsG * 10) / 10)
+        : current.carbsG,
+    fatG:
+      patch.fatG !== undefined && Number.isFinite(patch.fatG)
+        ? Math.max(0, Math.round(patch.fatG * 10) / 10)
+        : current.fatG,
+  };
+}
+
 export interface SwabogaRepository {
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
@@ -22,6 +54,7 @@ export interface SwabogaRepository {
   getFoodLogsByDate(dateKey: string): Promise<FoodLog[]>;
   getRecentAndFrequentFoods(limit?: number): Promise<MyFoodsSummary>;
   addFoodLog(input: NewFoodLogInput): Promise<FoodLog>;
+  updateFoodLog(id: number, patch: FoodLogUpdateInput): Promise<FoodLog | null>;
   deleteFoodLog(id: number): Promise<void>;
   getWaterByDate(dateKey: string): Promise<number>;
   adjustWaterByDate(dateKey: string, deltaMl: number): Promise<number>;
@@ -350,6 +383,36 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
       };
     },
 
+    async updateFoodLog(id, patch) {
+      const existing = await db.getFirstAsync<FoodLogRow>(
+        "SELECT * FROM food_logs WHERE id = ?",
+        [id]
+      );
+      if (!existing) {
+        return null;
+      }
+
+      const next = applyFoodLogPatch(mapFoodLogRow(existing), patch);
+
+      await db.runAsync(
+        `UPDATE food_logs
+         SET meal_type = ?, food_name = ?, portion_label = ?, calories = ?, protein_g = ?, carbs_g = ?, fat_g = ?
+         WHERE id = ?`,
+        [
+          next.mealType,
+          next.foodName,
+          next.portionLabel,
+          next.calories,
+          next.proteinG,
+          next.carbsG,
+          next.fatG,
+          id,
+        ]
+      );
+
+      return next;
+    },
+
     async deleteFoodLog(id) {
       await db.runAsync("DELETE FROM food_logs WHERE id = ?", [id]);
     },
@@ -623,6 +686,17 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
       data.foodLogs.push(entry);
       write(data);
       return entry;
+    },
+    async updateFoodLog(id, patch) {
+      const data = read();
+      const idx = data.foodLogs.findIndex((item) => item.id === id);
+      if (idx === -1) {
+        return null;
+      }
+      const updated = applyFoodLogPatch(data.foodLogs[idx], patch);
+      data.foodLogs[idx] = updated;
+      write(data);
+      return updated;
     },
     async deleteFoodLog(id) {
       const data = read();

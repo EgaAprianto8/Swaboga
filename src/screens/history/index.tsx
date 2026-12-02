@@ -317,16 +317,30 @@ export function HistoryScreen() {
             </View>
           )}
 
-          <Button
-            title="Buka / Catat di Tanggal Ini"
-            variant="secondary"
-            size="sm"
-            onPress={() => {
-              triggerSelectionHaptic();
-              setSelectedDate(calendarDateKey);
-              router.push("/");
-            }}
-          />
+          <View style={styles.inspectorActionRow}>
+            <Button
+              title="Lihat Jurnal"
+              variant="secondary"
+              size="sm"
+              style={styles.inspectorActionBtn}
+              onPress={() => {
+                triggerSelectionHaptic();
+                setSelectedDate(calendarDateKey);
+                router.push("/food-journal");
+              }}
+            />
+            <Button
+              title="Catat Asupan"
+              variant="primary"
+              size="sm"
+              style={styles.inspectorActionBtn}
+              onPress={() => {
+                triggerSelectionHaptic();
+                setSelectedDate(calendarDateKey);
+                router.push("/add-food");
+              }}
+            />
+          </View>
         </View>
 
         {/* Period Averages with Icons */}
@@ -744,6 +758,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingVertical: spacing.sm + 2,
+  },
+  inspectorActionRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  inspectorActionBtn: {
+    flex: 1,
   },
   tabularNum: {
     fontVariant: ["tabular-nums"],

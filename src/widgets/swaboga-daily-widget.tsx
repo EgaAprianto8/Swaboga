@@ -2,7 +2,7 @@ import type { SwabogaWidgetSnapshot } from "./swaboga-daily-widget.types";
 
 /**
  * Web/generic fallback for Home Screen Widget synchronization.
- * Native launcher widgets require an Android/iOS native build (prebuild or EAS Build).
+ * Native launcher widgets resolve to `.android.tsx` and `.ios.tsx`.
  */
 export function isNativeWidgetSupported(): boolean {
   return false;

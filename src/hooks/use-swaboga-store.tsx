@@ -20,6 +20,7 @@ import type {
   DailySummary,
   DailyTrendPoint,
   FoodLog,
+  FoodLogUpdateInput,
   MealType,
   NewFoodLogInput,
   ProfileInput,
@@ -89,6 +90,10 @@ interface SwabogaContextValue {
     candidate: QuickFoodCandidate,
     mealType?: MealType
   ) => Promise<FoodLog>;
+  updateFoodLog: (
+    id: number,
+    patch: FoodLogUpdateInput
+  ) => Promise<FoodLog | null>;
   deleteFoodLog: (id: number) => Promise<void>;
   adjustWater: (deltaMl: number) => Promise<void>;
   logWeight: (weightKg: number) => Promise<void>;
@@ -297,6 +302,16 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     [addFoodLog, selectedDate]
   );
 
+  const updateFoodLog = useCallback(
+    async (id: number, patch: FoodLogUpdateInput) => {
+      const activeRepo = repo ?? (await getSwabogaRepository());
+      const updated = await activeRepo.updateFoodLog(id, patch);
+      await loadData(activeRepo, selectedDate);
+      return updated;
+    },
+    [loadData, repo, selectedDate]
+  );
+
   const deleteFoodLog = useCallback(
     async (id: number) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
@@ -459,6 +474,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       addCustomQuickFood,
       removeCustomQuickFood,
       relogFood,
+      updateFoodLog,
       deleteFoodLog,
       adjustWater,
       logWeight,
@@ -494,6 +510,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       addCustomQuickFood,
       removeCustomQuickFood,
       relogFood,
+      updateFoodLog,
       deleteFoodLog,
       adjustWater,
       logWeight,

@@ -160,7 +160,7 @@ export async function syncDeviceMealReminders(
   for (const slot of activeSlots) {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: `Waktunya ${slot.label} · Kaloop`,
+        title: `Waktunya ${slot.label}`,
         body: slot.description,
         sound: true,
         data: {

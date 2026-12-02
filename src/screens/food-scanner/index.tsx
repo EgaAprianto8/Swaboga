@@ -761,8 +761,6 @@ export function FoodScannerScreen({
                 onChangeMultiplier={setMultiplier}
                 onUpdateItemField={updateItemField}
                 onRemoveItemAt={removeItemAt}
-                mealType={mealType}
-                onChangeMealType={setMealType}
               />
             ) : null}
 

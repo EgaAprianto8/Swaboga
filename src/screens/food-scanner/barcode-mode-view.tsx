@@ -28,7 +28,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
 import { CompactMacroIcons } from "@/components/food-visuals";
 import { FrostedSurface } from "@/components/frosted-surface";
-import { MealSlotSelector } from "@/components/meal-slot-selector";
 import { PlatformIcon } from "@/components/platform-icon";
 import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
@@ -58,7 +57,7 @@ const SUPPORTED_BARCODE_TYPES: BarcodeType[] = [
 
 interface BarcodeModeViewProps {
   mealType: MealType;
-  onChangeMealType: (next: MealType) => void;
+  onChangeMealType?: (next: MealType) => void;
   topHud?: ReactNode;
 }
 
@@ -68,7 +67,6 @@ interface BarcodeModeViewProps {
  */
 export function BarcodeModeView({
   mealType,
-  onChangeMealType,
   topHud,
 }: BarcodeModeViewProps) {
   const router = useRouter();
@@ -399,17 +397,6 @@ export function BarcodeModeView({
               })}
             </View>
 
-            <View style={styles.slotSection}>
-              <ThemedText variant="caption" style={{ fontWeight: "600" }}>
-                Catat ke waktu makan
-              </ThemedText>
-              <MealSlotSelector
-                value={mealType}
-                onChange={onChangeMealType}
-                compact
-              />
-            </View>
-
             <View style={styles.actionRow}>
               <Button
                 title="Scan Ulang"
@@ -729,9 +716,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm + 3,
     borderRadius: radius.full,
     borderWidth: 1,
-  },
-  slotSection: {
-    gap: spacing.xs + 2,
   },
   actionRow: {
     flexDirection: "row",

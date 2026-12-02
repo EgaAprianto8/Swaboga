@@ -1,6 +1,6 @@
 {
   "fill" : {
-    "solid" : "extended-srgb:0.04314,0.05490,0.07843,1.00000"
+    "solid" : "extended-srgb:0.02353,0.03137,0.04706,1.00000"
   },
   "groups" : [
     {
@@ -9,7 +9,7 @@
           "image-name" : "kaloop-mark.svg",
           "name" : "kaloop-mark",
           "position" : {
-            "scale" : 1.15,
+            "scale" : 0.92,
             "translation-in-points" : [
               0,
               0

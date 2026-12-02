@@ -13,7 +13,7 @@ import {
   widgetURL,
 } from "@expo/ui/swift-ui/modifiers";
 import { requireOptionalNativeModule } from "expo";
-import type { Widget, WidgetEnvironment } from "expo-widgets";
+import { createWidget, type Widget, type WidgetEnvironment } from "expo-widgets";
 
 import {
   DEFAULT_WIDGET_SNAPSHOT,
@@ -110,33 +110,30 @@ const SwabogaIosWidgetLayout = (
   );
 };
 
-let widgetInstance: Widget<SwabogaWidgetSnapshot> | null = null;
+const isExpoWidgetsAvailable =
+  typeof requireOptionalNativeModule === "function"
+    ? Boolean(requireOptionalNativeModule("ExpoWidgets"))
+    : false;
 
-function getIosWidget(): Widget<SwabogaWidgetSnapshot> | null {
-  if (!requireOptionalNativeModule("ExpoWidgets")) {
-    return null;
-  }
-  if (!widgetInstance) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { createWidget } = require("expo-widgets") as typeof import("expo-widgets");
-    widgetInstance = createWidget(
+const widgetInstance: Widget<SwabogaWidgetSnapshot> | null = isExpoWidgetsAvailable
+  ? createWidget(
       SWABOGA_WIDGET_NAME,
       SwabogaIosWidgetLayout,
       DEFAULT_WIDGET_SNAPSHOT
-    );
-  }
-  return widgetInstance;
-}
+    )
+  : null;
 
 export function isNativeWidgetSupported(): boolean {
-  return Boolean(requireOptionalNativeModule("ExpoWidgets"));
+  return Boolean(
+    typeof requireOptionalNativeModule === "function" &&
+      requireOptionalNativeModule("ExpoWidgets")
+  );
 }
 
 export function syncSwabogaWidgetSnapshot(
   snapshot: SwabogaWidgetSnapshot
 ): boolean {
-  const widget = getIosWidget();
-  if (!widget) return false;
-  widget.updateSnapshot(snapshot);
+  if (!widgetInstance) return false;
+  widgetInstance.updateSnapshot(snapshot);
   return true;
 }

@@ -64,6 +64,16 @@ export interface FoodLog extends NewFoodLogInput {
   createdAt: string;
 }
 
+export interface FoodLogUpdateInput {
+  mealType?: MealType;
+  foodName?: string;
+  portionLabel?: string;
+  calories?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+}
+
 export interface QuickFoodCandidate {
   foodName: string;
   portionLabel: string;

@@ -14,7 +14,7 @@
     "android": {
       "package": "com.kaloop.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0B0E14",
+        "backgroundColor": "#06080C",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -64,6 +64,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/images/notification-icon.png",
           "color": "#22C55E",
           "defaultChannel": "meal-reminders",
           "enableRemoteNotifications": false
@@ -86,7 +87,8 @@
               },
               "android": {
                 "targetCellWidth": 4,
-                "targetCellHeight": 2
+                "targetCellHeight": 2,
+                "initialLayout": "./src/widgets/swaboga-daily-widget.android.tsx"
               }
             }
           ]

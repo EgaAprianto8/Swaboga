@@ -324,6 +324,7 @@ function ReminderScheduleRow({
             onSubmitEditing={handleSubmitOrBlur}
             keyboardType="number-pad"
             maxLength={2}
+            textAlignVertical="center"
             style={[
               styles.timeInput,
               {
@@ -346,6 +347,7 @@ function ReminderScheduleRow({
             onSubmitEditing={handleSubmitOrBlur}
             keyboardType="number-pad"
             maxLength={2}
+            textAlignVertical="center"
             style={[
               styles.timeInput,
               {
@@ -462,12 +464,17 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   timeInput: {
-    width: 44,
-    height: 34,
+    width: 52,
+    height: 42,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
     borderRadius: radius.sm,
     borderWidth: 1,
     textAlign: "center",
-    fontSize: 15,
+    textAlignVertical: "center",
+    includeFontPadding: false,
+    fontSize: 16,
+    lineHeight: 20,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },

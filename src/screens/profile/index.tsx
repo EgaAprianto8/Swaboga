@@ -11,6 +11,10 @@ import Svg, { Circle } from "react-native-svg";
 
 import { Button } from "@/components/button";
 import { PlatformIcon } from "@/components/platform-icon";
+import {
+  DailyNeedsInteractiveCard,
+  WeightTrackerInteractiveCard,
+} from "@/components/profile-interactive-cards";
 import { ScreenHeader } from "@/components/screen-header";
 import { StickyFooter } from "@/components/sticky-footer";
 import { ThemedText } from "@/components/themed-text";
@@ -29,7 +33,8 @@ export function ProfileScreen() {
   const router = useRouter();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
-  const { profile, weeklyStreak, loggedDates, logWeight } = useSwaboga();
+  const { profile, weeklyStreak, loggedDates, weightLogs, logWeight } =
+    useSwaboga();
 
   const [weightInput, setWeightInput] = useState(
     profile ? String(profile.weightKg) : ""
@@ -286,61 +291,17 @@ export function ProfileScreen() {
           </View>
         </View>
 
-        <View style={[styles.card, cardSurfaceStyle]}>
-          <ThemedText variant="headline">Rincian Kebutuhan Harian</ThemedText>
-          <InfoRow label="BMR (Energi Basal)" value={`${profile.bmr} kkal`} />
-          <InfoRow label="TDEE (Total Harian)" value={`${profile.tdee} kkal`} />
-          <InfoRow
-            label="Target Kalori Harian"
-            value={`${profile.dailyCalories} kkal`}
-            highlight={palette.accentText}
-          />
-          <InfoRow
-            label="Target Protein"
-            value={`${profile.targetProteinG} g`}
-            highlight={palette.protein}
-          />
-          <InfoRow
-            label="Target Karbohidrat"
-            value={`${profile.targetCarbsG} g`}
-            highlight={palette.carbs}
-          />
-          <InfoRow
-            label="Target Lemak"
-            value={`${profile.targetFatG} g`}
-            highlight={palette.fat}
-          />
-          <InfoRow
-            label="Target Air Minum"
-            value={`${profile.dailyWaterMl} ml`}
-            highlight={palette.water}
-            last
-          />
-        </View>
+        <DailyNeedsInteractiveCard profile={profile} />
 
-        <View style={[styles.card, cardSurfaceStyle]}>
-          <ThemedText variant="headline">Perbarui Berat Badan</ThemedText>
-          <View style={styles.weightFormRow}>
-            <TextInput
-              value={weightInput}
-              onChangeText={setWeightInput}
-              keyboardType="decimal-pad"
-              placeholder="Misal: 64.5"
-              placeholderTextColor={palette.textSubtle}
-              style={[styles.input, styles.flexOne, inputSurfaceStyle]}
-            />
-            <Button
-              title="Catat"
-              loading={savingWeight}
-              onPress={() => void handleQuickWeightSave()}
-            />
-          </View>
-          {weightFeedback ? (
-            <ThemedText variant="caption" style={{ color: palette.accentText }}>
-              {weightFeedback}
-            </ThemedText>
-          ) : null}
-        </View>
+        <WeightTrackerInteractiveCard
+          profile={profile}
+          weightLogs={weightLogs}
+          weightInput={weightInput}
+          onChangeWeightInput={setWeightInput}
+          savingWeight={savingWeight}
+          weightFeedback={weightFeedback}
+          onSaveWeight={() => void handleQuickWeightSave()}
+        />
       </ScrollView>
     </View>
   );
