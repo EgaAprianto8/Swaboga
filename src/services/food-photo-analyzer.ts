@@ -528,3 +528,20 @@ export async function analyzeFoodText({
   }
   return enriched;
 }
+
+/**
+ * Replaces a single item slot in an analyzed food list with one or more
+ * replacement items while keeping surrounding items intact.
+ */
+export function replaceAnalyzedItemAt(
+  items: readonly AnalyzedFoodItem[],
+  index: number,
+  replacements: readonly AnalyzedFoodItem[]
+): AnalyzedFoodItem[] {
+  if (index < 0 || index >= items.length || replacements.length === 0) {
+    return [...items];
+  }
+  const next = [...items];
+  next.splice(index, 1, ...replacements);
+  return next;
+}

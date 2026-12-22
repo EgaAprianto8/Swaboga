@@ -1,4 +1,5 @@
 import { Redirect, useRouter } from "expo-router";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -9,6 +10,7 @@ import {
 
 import { Button } from "@/components/button";
 import { CalorieRing } from "@/components/calorie-ring";
+import { HydrationCustomModal } from "@/components/hydration-custom-modal";
 import { PlatformIcon } from "@/components/platform-icon";
 import { ProgressBar } from "@/components/progress-bar";
 import { ScreenHeader } from "@/components/screen-header";
@@ -47,6 +49,7 @@ export function DashboardScreen() {
     refresh,
     adjustWater,
   } = useSwaboga();
+  const [showHydrationModal, setShowHydrationModal] = useState(false);
 
   if (status === "loading") {
     return (
@@ -96,25 +99,26 @@ export function DashboardScreen() {
     setSelectedDate(dateKey);
   };
 
-  const handleWaterAdjust = (deltaMl: number) => {
+  const handleWaterAdjust = (deltaMl: number, customMessage?: string) => {
     triggerSelectionHaptic();
     void adjustWater(deltaMl);
-    const glasses = Math.abs(deltaMl) / 250;
-    const glassText = Number.isInteger(glasses) ? `${glasses} gelas` : `${glasses} gelas`;
+    if (customMessage) {
+      showToast(customMessage, "info");
+      return;
+    }
     showToast(
       deltaMl > 0
-        ? `Air minum +${glassText} (${deltaMl} ml)`
-        : `Air minum -${glassText} (${Math.abs(deltaMl)} ml)`,
+        ? `Air minum +${deltaMl} ml`
+        : `Air minum -${Math.abs(deltaMl)} ml`,
       "info"
     );
   };
 
   const currentMealSlot = inferDefaultMealType();
   const currentDayPhase = inferWidgetDayPhase();
-  const waterGlasses = Math.round((waterMl / 250) * 10) / 10;
-  const waterGlassesLabel = Number.isInteger(waterGlasses)
-    ? String(waterGlasses)
-    : waterGlasses.toFixed(1);
+  const waterPct = Math.round(
+    (waterMl / Math.max(1, profile.dailyWaterMl)) * 100
+  );
   const waterTargetGlasses = Math.max(
     1,
     Math.round(profile.dailyWaterMl / 250)
@@ -356,10 +360,28 @@ export function DashboardScreen() {
               />
               <ThemedText variant="headline">Hidrasi</ThemedText>
             </View>
-            <ThemedText variant="subhead" style={styles.tabularNum}>
-              {waterMl}/{profile.dailyWaterMl} ml ({waterGlassesLabel}/
-              {waterTargetGlasses} gelas)
-            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Atur jumlah air minum kustom"
+              onPress={() => {
+                triggerSelectionHaptic();
+                setShowHydrationModal(true);
+              }}
+              style={({ pressed }) => [
+                styles.waterTotalTap,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <ThemedText variant="subhead" style={styles.tabularNum}>
+                {waterMl}/{profile.dailyWaterMl} ml · {waterPct}%
+              </ThemedText>
+              <PlatformIcon
+                sf="pencil"
+                material="edit"
+                size={12}
+                color={palette.water}
+              />
+            </Pressable>
           </View>
           <ProgressBar
             value={waterMl}
@@ -368,27 +390,102 @@ export function DashboardScreen() {
             height={7}
           />
           <View style={styles.waterButtons}>
-            <Button
-              title="-250 ml"
-              variant="ghost"
-              size="sm"
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Kurangi air 250 ml"
               disabled={waterMl <= 0}
               onPress={() => handleWaterAdjust(-250)}
-            />
-            <Button
-              title="+1 Gelas (250ml)"
-              variant="secondary"
-              size="sm"
+              style={({ pressed }) => [
+                styles.waterChipBtn,
+                {
+                  borderColor: "transparent",
+                  opacity: waterMl <= 0 ? 0.42 : 1,
+                },
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <ThemedText
+                variant="caption"
+                style={[
+                  styles.tabularNum,
+                  { color: palette.accentText, fontWeight: "700" },
+                ]}
+              >
+                -250
+              </ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
               onPress={() => handleWaterAdjust(250)}
-              style={styles.flexOne}
-            />
-            <Button
-              title="+2 Gelas (500ml)"
-              variant="secondary"
-              size="sm"
-              onPress={() => handleWaterAdjust(500)}
-              style={styles.flexOne}
-            />
+              style={({ pressed }) => [
+                styles.waterChipBtn,
+                styles.flexOne,
+                {
+                  backgroundColor: palette.surfaceElevated,
+                  borderColor: palette.border,
+                },
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <ThemedText
+                variant="caption"
+                style={[styles.tabularNum, { fontWeight: "700" }]}
+              >
+                +250 ml
+              </ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleWaterAdjust(600)}
+              style={({ pressed }) => [
+                styles.waterChipBtn,
+                styles.flexOne,
+                {
+                  backgroundColor: palette.surfaceElevated,
+                  borderColor: palette.border,
+                },
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <ThemedText
+                variant="caption"
+                style={[styles.tabularNum, { fontWeight: "700" }]}
+              >
+                +600 ml
+              </ThemedText>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Input volume air kustom"
+              onPress={() => {
+                triggerSelectionHaptic();
+                setShowHydrationModal(true);
+              }}
+              style={({ pressed }) => [
+                styles.waterChipBtn,
+                {
+                  backgroundColor: palette.surfaceElevated,
+                  borderColor: palette.water,
+                },
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <PlatformIcon
+                sf="slider.horizontal.3"
+                material="tune"
+                size={13}
+                color={palette.water}
+              />
+              <ThemedText
+                variant="caption"
+                style={{ color: palette.water, fontWeight: "700" }}
+              >
+                Kustom
+              </ThemedText>
+            </Pressable>
           </View>
         </View>
 
@@ -448,6 +545,24 @@ export function DashboardScreen() {
           />
         </Pressable>
       </ScrollView>
+
+      <HydrationCustomModal
+        visible={showHydrationModal}
+        currentMl={waterMl}
+        targetMl={profile.dailyWaterMl}
+        onClose={() => {
+          triggerSelectionHaptic();
+          setShowHydrationModal(false);
+        }}
+        onApplyDelta={(deltaMl, mode, amountMl) => {
+          setShowHydrationModal(false);
+          const msg =
+            mode === "add"
+              ? `Air minum +${amountMl} ml`
+              : `Total air minum diatur ke ${amountMl} ml`;
+          handleWaterAdjust(deltaMl, msg);
+        }}
+      />
     </View>
   );
 }
@@ -640,8 +755,24 @@ const styles = StyleSheet.create({
   },
   waterButtons: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: 6,
     alignItems: "center",
+  },
+  waterTotalTap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  waterChipBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
   flexOne: {
     flex: 1,

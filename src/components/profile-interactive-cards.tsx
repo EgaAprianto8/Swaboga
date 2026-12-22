@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { Button } from "@/components/button";
 import { PlatformIcon } from "@/components/platform-icon";
+import { ProgressBar } from "@/components/progress-bar";
 import { ThemedText } from "@/components/themed-text";
+import { WeightAvatarBadge } from "@/components/weight-visuals";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { radius, spacing } from "@/theme";
 import type { UserProfile, WeightLog } from "@/types/nutrition";
@@ -450,6 +452,33 @@ export function WeightTrackerInteractiveCard({
   };
 
   const recentLogs = weightLogs.slice(0, 4);
+  const previewDiffFromCurrent =
+    Math.round((previewWeightKg - profile.weightKg) * 10) / 10;
+
+  // Target progress from oldest recorded log (or current profile weight) toward targetWeightKg.
+  const baselineWeight =
+    weightLogs.length > 0
+      ? weightLogs[weightLogs.length - 1].weightKg
+      : profile.weightKg;
+  const totalGoalSpan =
+    typeof targetWeight === "number"
+      ? Math.abs(baselineWeight - targetWeight)
+      : 0;
+  const remainingGoalDist =
+    typeof targetWeight === "number"
+      ? Math.abs(previewWeightKg - targetWeight)
+      : 0;
+  const targetProgressRatio =
+    typeof targetWeight === "number"
+      ? totalGoalSpan < 0.2
+        ? Math.abs(previewWeightKg - targetWeight) < 0.2
+          ? 1
+          : 0.5
+        : Math.max(
+            0.08,
+            Math.min(1, 1 - remainingGoalDist / Math.max(0.2, totalGoalSpan))
+          )
+      : null;
 
   return (
     <View
@@ -459,31 +488,119 @@ export function WeightTrackerInteractiveCard({
       ]}
     >
       <View style={styles.headerBetween}>
-        <View style={styles.flexOne}>
-          <ThemedText variant="headline">Perbarui Berat Badan</ThemedText>
-          <ThemedText variant="caption" style={styles.tabularNum}>
-            Saat ini {profile.weightKg} kg · {targetStatusText}
-          </ThemedText>
-        </View>
-
-        <View
-          style={[
-            styles.bmiPreviewBadge,
-            {
-              backgroundColor: palette.accentSoft,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <ThemedText
-            variant="caption"
+        <View style={styles.weightTitleLeft}>
+          <View
             style={[
-              styles.tabularNum,
-              { color: palette.accentText, fontWeight: "700" },
+              styles.weightIconFrame,
+              {
+                backgroundColor: palette.surfaceElevated,
+                borderColor: palette.border,
+              },
             ]}
           >
-            IMT {liveBmi.bmi} · {liveBmi.label}
-          </ThemedText>
+            <PlatformIcon
+              sf="scalemass.fill"
+              material="monitor-weight"
+              size={18}
+              color={palette.accent}
+            />
+          </View>
+          <View style={styles.flexOne}>
+            <ThemedText variant="headline">Perbarui Berat Badan</ThemedText>
+            <ThemedText variant="caption" style={styles.tabularNum}>
+              Saat ini {profile.weightKg} kg · {targetStatusText}
+            </ThemedText>
+          </View>
+        </View>
+      </View>
+
+      <View
+        style={[
+          styles.avatarBanner,
+          {
+            backgroundColor: palette.surfaceElevated,
+            borderColor: palette.border,
+          },
+        ]}
+      >
+        <WeightAvatarBadge
+          bmiSummary={liveBmi}
+          weightDelta={previewDiffFromCurrent}
+          size={58}
+        />
+        <View style={styles.avatarInfoCol}>
+          <View style={styles.avatarBadgesRow}>
+            <View
+              style={[
+                styles.bmiPreviewBadge,
+                {
+                  backgroundColor: palette.accentSoft,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <ThemedText
+                variant="caption"
+                style={[
+                  styles.tabularNum,
+                  { color: palette.accentText, fontWeight: "700" },
+                ]}
+              >
+                IMT {liveBmi.bmi} · {liveBmi.label}
+              </ThemedText>
+            </View>
+            {Math.abs(previewDiffFromCurrent) >= 0.05 ? (
+              <View
+                style={[
+                  styles.bmiPreviewBadge,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <ThemedText
+                  variant="caption"
+                  style={[
+                    styles.tabularNum,
+                    {
+                      color:
+                        previewDiffFromCurrent < 0
+                          ? palette.accentText
+                          : palette.carbs,
+                      fontWeight: "700",
+                    },
+                  ]}
+                >
+                  {previewDiffFromCurrent > 0
+                    ? `+${previewDiffFromCurrent}`
+                    : previewDiffFromCurrent}{" "}
+                  kg
+                </ThemedText>
+              </View>
+            ) : null}
+          </View>
+
+          {typeof targetWeight === "number" && targetProgressRatio !== null ? (
+            <View style={styles.targetProgressBox}>
+              <ProgressBar
+                value={Math.round(targetProgressRatio * 100)}
+                max={100}
+                color={palette.accent}
+                height={5}
+              />
+              <ThemedText
+                variant="caption"
+                style={[styles.tabularNum, { fontSize: 11 }]}
+              >
+                Progres menuju target {targetWeight} kg
+              </ThemedText>
+            </View>
+          ) : (
+            <ThemedText variant="caption" style={{ fontSize: 11 }}>
+              Sesuaikan angka atau ketuk tombol cepat untuk lihat perubahan IMT
+            </ThemedText>
+          )}
         </View>
       </View>
 
@@ -714,6 +831,41 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: radius.full,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  weightTitleLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  weightIconFrame: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm + 4,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.sm + 2,
+  },
+  avatarInfoCol: {
+    flex: 1,
+    gap: 6,
+  },
+  avatarBadgesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+  },
+  targetProgressBox: {
+    gap: 3,
   },
   stepperRow: {
     flexDirection: "row",

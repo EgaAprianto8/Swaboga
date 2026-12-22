@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
   CompactMacroIcons,
@@ -13,9 +19,10 @@ import type {
   AnalyzedFoodItem,
   FoodPhotoAnalysisResult,
 } from "@/services/food-photo-analyzer";
+import { resolveFoodTextToNutrition } from "@/services/food-text-resolver";
 import { radius, spacing } from "@/theme";
-import type { MealType } from "@/types/nutrition";
-import { triggerSelectionHaptic } from "@/utils/haptics";
+import type { FoodSource, MealType } from "@/types/nutrition";
+import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 
 const MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 
@@ -30,6 +37,12 @@ interface AiFoodAnalysisViewProps {
     raw: string
   ) => void;
   onRemoveItemAt: (index: number) => void;
+  onReplaceItemAt?: (
+    index: number,
+    replacements: AnalyzedFoodItem[],
+    source: FoodSource
+  ) => void;
+  apiKey?: string | null;
   mealType?: MealType;
   onChangeMealType?: (meal: MealType) => void;
 }
@@ -41,11 +54,18 @@ export function AiFoodAnalysisView({
   onChangeMultiplier,
   onUpdateItemField,
   onRemoveItemAt,
+  onReplaceItemAt,
+  apiKey,
   mealType,
   onChangeMealType,
 }: AiFoodAnalysisViewProps) {
   const { palette } = useAppTheme();
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [replacingIndex, setReplacingIndex] = useState<number | null>(null);
+  const [replaceQuery, setReplaceQuery] = useState("");
+  const [replacingLoading, setReplacingLoading] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [replaceNotice, setReplaceNotice] = useState<string | null>(null);
 
   const totals = useMemo(
     () =>
@@ -67,16 +87,88 @@ export function AiFoodAnalysisView({
     borderColor: palette.border,
   };
 
+  const openReplacePanel = (idx: number) => {
+    triggerSelectionHaptic();
+    if (replacingIndex === idx) {
+      setReplacingIndex(null);
+      setReplaceError(null);
+      return;
+    }
+    setEditingIndex(null);
+    setReplacingIndex(idx);
+    setReplaceQuery("");
+    setReplaceError(null);
+  };
+
+  const handleApplyAiReplace = async (idx: number) => {
+    if (!onReplaceItemAt || replacingLoading) return;
+    setReplacingLoading(true);
+    setReplaceError(null);
+    try {
+      const resolved = await resolveFoodTextToNutrition({
+        rawText: replaceQuery,
+        apiKey,
+      });
+      onReplaceItemAt(idx, resolved.analysis.items, resolved.source);
+      const replacedName = resolved.analysis.items
+        .map((it) => it.name)
+        .join(" + ");
+      setReplacingIndex(null);
+      setReplaceQuery("");
+      setReplaceNotice(
+        `Item diganti ke "${replacedName}" (${resolved.source === "ai_text" ? "Teks AI" : "TKPI Lokal"}).`
+      );
+      triggerSuccessHaptic();
+    } catch (err) {
+      setReplaceError(
+        err instanceof Error
+          ? err.message
+          : "Gagal menganalisis makanan pengganti."
+      );
+    } finally {
+      setReplacingLoading(false);
+    }
+  };
+
   return (
     <View style={[styles.card, cardSurfaceStyle]}>
       <View style={styles.topMetaRow}>
         <ThemedText variant="caption" style={styles.metaUpper}>
-          {items.length} ITEM DITEMUKAN — KETUK KALORI UNTUK EDIT
+          {items.length} ITEM DITEMUKAN — KETUK KALORI ATAU UBAH VIA AI
         </ThemedText>
+        {replaceNotice ? (
+          <View
+            style={[
+              styles.replaceNoticeBanner,
+              {
+                backgroundColor: palette.accentSoft,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <PlatformIcon
+              sf="checkmark.circle.fill"
+              material="check-circle"
+              size={14}
+              color={palette.accentText}
+            />
+            <ThemedText
+              variant="caption"
+              style={{
+                color: palette.accentText,
+                fontWeight: "600",
+                flex: 1,
+              }}
+            >
+              {replaceNotice}
+            </ThemedText>
+          </View>
+        ) : null}
       </View>
 
       {items.map((item, idx) => {
         const isEditing = editingIndex === idx;
+        const isReplacing = replacingIndex === idx;
         const scaledCalories = Math.round(item.calories * multiplier);
 
         return (
@@ -109,6 +201,46 @@ export function AiFoodAnalysisView({
                   carbsG={item.carbsG * multiplier}
                   fatG={item.fatG * multiplier}
                 />
+                {onReplaceItemAt ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ubah ${item.name} via Teks AI`}
+                    onPress={() => openReplacePanel(idx)}
+                    style={({ pressed }) => [
+                      styles.replaceChipTrigger,
+                      {
+                        backgroundColor: isReplacing
+                          ? palette.accentSoft
+                          : palette.surfaceElevated,
+                        borderColor: isReplacing
+                          ? palette.accent
+                          : palette.border,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <PlatformIcon
+                      sf="sparkles"
+                      material="auto-awesome"
+                      size={12}
+                      color={
+                        isReplacing ? palette.accentText : palette.accent
+                      }
+                    />
+                    <ThemedText
+                      variant="caption"
+                      style={{
+                        color: isReplacing
+                          ? palette.accentText
+                          : palette.textMuted,
+                        fontWeight: "600",
+                        fontSize: 11,
+                      }}
+                    >
+                      {isReplacing ? "Tutup ubah AI" : "Ubah pakai Teks AI"}
+                    </ThemedText>
+                  </Pressable>
+                ) : null}
               </View>
 
               <View style={styles.itemRight}>
@@ -116,6 +248,7 @@ export function AiFoodAnalysisView({
                   accessibilityLabel={`Edit kalori ${item.name}`}
                   onPress={() => {
                     triggerSelectionHaptic();
+                    setReplacingIndex(null);
                     setEditingIndex(isEditing ? null : idx);
                   }}
                   style={styles.calorieTapTarget}
@@ -140,6 +273,7 @@ export function AiFoodAnalysisView({
                   hitSlop={6}
                   onPress={() => {
                     setEditingIndex(null);
+                    setReplacingIndex(null);
                     onRemoveItemAt(idx);
                   }}
                   style={styles.removeBtn}
@@ -153,6 +287,82 @@ export function AiFoodAnalysisView({
                 </Pressable>
               </View>
             </View>
+
+            {isReplacing ? (
+              <View
+                style={[
+                  styles.replaceAiBox,
+                  {
+                    backgroundColor: palette.surfaceElevated,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <ThemedText variant="caption" style={{ fontWeight: "600" }}>
+                  Ganti item ini saja tanpa analisis ulang seluruh foto:
+                </ThemedText>
+                <View style={styles.replaceInputRow}>
+                  <TextInput
+                    value={replaceQuery}
+                    onChangeText={(txt) => {
+                      setReplaceQuery(txt);
+                      if (replaceError) setReplaceError(null);
+                    }}
+                    placeholder={`Misal: ${item.name} 2 butir dengan bumbu`}
+                    placeholderTextColor={palette.textSubtle}
+                    returnKeyType="done"
+                    onSubmitEditing={() => void handleApplyAiReplace(idx)}
+                    editable={!replacingLoading}
+                    style={[
+                      styles.replaceInput,
+                      {
+                        backgroundColor: palette.surface,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Terapkan penggantian item dengan Teks AI"
+                    disabled={replacingLoading}
+                    onPress={() => void handleApplyAiReplace(idx)}
+                    style={({ pressed }) => [
+                      styles.replaceSubmitBtn,
+                      { backgroundColor: palette.accent },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {replacingLoading ? (
+                      <ActivityIndicator size="small" color={palette.onTint} />
+                    ) : (
+                      <ThemedText
+                        variant="caption"
+                        style={{
+                          color: palette.onTint,
+                          fontWeight: "700",
+                        }}
+                      >
+                        Ganti
+                      </ThemedText>
+                    )}
+                  </Pressable>
+                </View>
+
+                {replaceError ? (
+                  <ThemedText
+                    variant="caption"
+                    style={{ color: palette.danger }}
+                  >
+                    {replaceError}
+                  </ThemedText>
+                ) : (
+                  <ThemedText variant="caption" style={{ fontSize: 11 }}>
+                    Item lain pada hasil ini tetap utuh.
+                  </ThemedText>
+                )}
+              </View>
+            ) : null}
 
             {isEditing ? (
               <View style={styles.editGrid}>
@@ -303,11 +513,21 @@ const styles = StyleSheet.create({
   },
   topMetaRow: {
     paddingBottom: 2,
+    gap: 6,
   },
   metaUpper: {
     fontWeight: "700",
     letterSpacing: 0.4,
     fontSize: 11,
+  },
+  replaceNoticeBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
   },
   itemRow: {
     paddingVertical: spacing.sm + 2,
@@ -322,6 +542,47 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: 3,
+  },
+  replaceChipTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    marginTop: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  replaceAiBox: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: spacing.sm,
+    gap: 6,
+  },
+  replaceInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  replaceInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 7,
+    fontSize: 14,
+  },
+  replaceSubmitBtn: {
+    minWidth: 64,
+    minHeight: 36,
+    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pressed: {
+    opacity: 0.72,
   },
   itemRight: {
     flexDirection: "row",

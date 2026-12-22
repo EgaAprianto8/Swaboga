@@ -24,21 +24,17 @@ import { useToast } from "@/hooks/use-toast";
 import { getStoredGeminiApiKey } from "@/services/api-key-storage";
 import {
   type AnalyzedFoodItem,
-  analyzeFoodText,
-  FoodInputGuardError,
   type FoodPhotoAnalysisResult,
+  replaceAnalyzedItemAt,
 } from "@/services/food-photo-analyzer";
-import { parseNaturalFoodWithTkpiOffline } from "@/services/offline-food-parser";
+import { resolveFoodTextToNutrition } from "@/services/food-text-resolver";
 import { radius, spacing } from "@/theme";
 import type {
   FoodSource,
   MealType,
   QuickFoodCandidate,
 } from "@/types/nutrition";
-import {
-  MAX_FOOD_TEXT_LENGTH,
-  validateFoodTextInput,
-} from "@/utils/ai-guard";
+import { MAX_FOOD_TEXT_LENGTH } from "@/utils/ai-guard";
 import {
   triggerSelectionHaptic,
   triggerSuccessHaptic,
@@ -168,13 +164,6 @@ export function AddFoodScreen({
   const handleAnalyzeText = async (overrideText?: string) => {
     if (analyzing || saving) return;
     const rawText = overrideText ?? queryText;
-    const validation = validateFoodTextInput(rawText, MAX_FOOD_TEXT_LENGTH);
-    if (!validation.ok) {
-      setErrorText(validation.message);
-      return;
-    }
-
-    const textToAnalyze = validation.sanitized;
     triggerSelectionHaptic();
     setAnalyzing(true);
     setErrorText(null);
@@ -183,37 +172,13 @@ export function AddFoodScreen({
     setPortionMultiplier(1);
 
     try {
-      if (apiKey) {
-        try {
-          const result = await analyzeFoodText({
-            apiKey,
-            queryText: textToAnalyze,
-          });
-          if (!result.isFood) {
-            setErrorText(
-              "Teks tersebut tidak terdeteksi sebagai makanan atau minuman yang valid untuk dicatat."
-            );
-            return;
-          }
-          if (result.items.length > 0) {
-            setAnalysis(result);
-            setParsedItems(result.items);
-            setAnalysisSource("ai_text");
-            triggerSuccessHaptic();
-            return;
-          }
-        } catch (aiErr) {
-          if (aiErr instanceof FoodInputGuardError) {
-            throw aiErr;
-          }
-          // Fall back to offline curated TKPI parser only on network/capacity failures.
-        }
-      }
-
-      const offlineResult = parseNaturalFoodWithTkpiOffline(textToAnalyze);
-      setAnalysis(offlineResult);
-      setParsedItems(offlineResult.items);
-      setAnalysisSource("tkpi");
+      const resolved = await resolveFoodTextToNutrition({
+        rawText,
+        apiKey,
+      });
+      setAnalysis(resolved.analysis);
+      setParsedItems(resolved.analysis.items);
+      setAnalysisSource(resolved.source);
       triggerSuccessHaptic();
     } catch (err) {
       setErrorText(
@@ -241,6 +206,13 @@ export function AddFoodScreen({
   const removeParsedItemAt = (index: number) => {
     triggerSelectionHaptic();
     setParsedItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const replaceParsedItemAt = (
+    index: number,
+    replacements: AnalyzedFoodItem[]
+  ) => {
+    setParsedItems((prev) => replaceAnalyzedItemAt(prev, index, replacements));
   };
 
   const handleSaveParsedItems = async () => {
@@ -597,6 +569,10 @@ export function AddFoodScreen({
                   onChangeMultiplier={setPortionMultiplier}
                   onUpdateItemField={updateParsedItemField}
                   onRemoveItemAt={removeParsedItemAt}
+                  onReplaceItemAt={(index, replacements) =>
+                    replaceParsedItemAt(index, replacements)
+                  }
+                  apiKey={apiKey}
                 />
                 <Button
                   title={`Simpan ${parsedItems.length} Item ke ${activeMealLabel}`}

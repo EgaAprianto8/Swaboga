@@ -8,6 +8,7 @@ import { HevyCalendar } from "@/components/hevy-calendar";
 import { PlatformIcon } from "@/components/platform-icon";
 import { ScreenHeader } from "@/components/screen-header";
 import { ThemedText } from "@/components/themed-text";
+import { WeightSparklineChart } from "@/components/weight-visuals";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { radius, spacing } from "@/theme";
@@ -575,41 +576,194 @@ export function HistoryScreen() {
             },
           ]}
         >
-          <View style={styles.rowIcon}>
-            <PlatformIcon
-              sf="scalemass.fill"
-              material="monitor-weight"
-              size={19}
-              color={palette.accent}
-            />
-            <ThemedText variant="headline">Riwayat Berat Badan</ThemedText>
+          <View style={styles.rowBetween}>
+            <View style={styles.rowIcon}>
+              <View
+                style={[
+                  styles.weightIconFrame,
+                  {
+                    backgroundColor: palette.surfaceElevated,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <PlatformIcon
+                  sf="scalemass.fill"
+                  material="monitor-weight"
+                  size={17}
+                  color={palette.accent}
+                />
+              </View>
+              <View>
+                <ThemedText variant="headline">Riwayat Berat Badan</ThemedText>
+                {weightLogs.length >= 2 ? (
+                  (() => {
+                    const net =
+                      Math.round(
+                        (weightLogs[0].weightKg -
+                          weightLogs[weightLogs.length - 1].weightKg) *
+                          10
+                      ) / 10;
+                    const arrow = net < 0 ? "▼" : net > 0 ? "▲" : "•";
+                    const color =
+                      net <= 0 ? palette.accentText : palette.carbs;
+                    return (
+                      <ThemedText
+                        variant="caption"
+                        style={[styles.tabularNum, { color }]}
+                      >
+                        {arrow} {net > 0 ? `+${net}` : net} kg sejak catatan awal
+                      </ThemedText>
+                    );
+                  })()
+                ) : null}
+              </View>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                triggerSelectionHaptic();
+                router.push("/profile");
+              }}
+              style={({ pressed }) => [
+                styles.weightAddBtn,
+                {
+                  backgroundColor: palette.accentSoft,
+                  borderColor: palette.border,
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <PlatformIcon
+                sf="plus"
+                material="add"
+                size={13}
+                color={palette.accentText}
+              />
+              <ThemedText
+                variant="caption"
+                style={{ color: palette.accentText, fontWeight: "700" }}
+              >
+                Catat
+              </ThemedText>
+            </Pressable>
           </View>
+
           {weightLogs.length === 0 ? (
             <ThemedText variant="subhead">
               Belum ada catatan berat badan tambahan.
             </ThemedText>
           ) : (
-            <View>
-              {weightLogs.map((entry, idx) => (
-                <View
-                  key={entry.id}
-                  style={[
-                    styles.weightRow,
-                    idx < weightLogs.length - 1 && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: palette.separator,
-                    },
-                  ]}
-                >
-                  <ThemedText variant="body">
-                    {formatDisplayDate(entry.dateKey)}
-                  </ThemedText>
-                  <ThemedText variant="headline" style={styles.tabularNum}>
-                    {entry.weightKg} kg
-                  </ThemedText>
-                </View>
-              ))}
-            </View>
+            <>
+              <WeightSparklineChart
+                logs={weightLogs}
+                targetWeightKg={profile?.targetWeightKg}
+              />
+
+              <View>
+                {weightLogs.map((entry, idx) => {
+                  const prevEntry = weightLogs[idx + 1];
+                  const delta = prevEntry
+                    ? Math.round((entry.weightKg - prevEntry.weightKg) * 10) /
+                      10
+                    : null;
+                  const deltaColor =
+                    delta === null || delta === 0
+                      ? palette.textSubtle
+                      : delta < 0
+                        ? palette.accentText
+                        : palette.carbs;
+
+                  return (
+                    <View
+                      key={entry.id}
+                      style={[
+                        styles.weightRow,
+                        idx < weightLogs.length - 1 && {
+                          borderBottomWidth: StyleSheet.hairlineWidth,
+                          borderBottomColor: palette.separator,
+                        },
+                      ]}
+                    >
+                      <View style={styles.weightRowLeft}>
+                        <View
+                          style={[
+                            styles.weightDot,
+                            {
+                              backgroundColor:
+                                idx === 0
+                                  ? palette.accent
+                                  : palette.surfaceElevated,
+                              borderColor:
+                                idx === 0 ? palette.accent : palette.border,
+                            },
+                          ]}
+                        />
+                        <ThemedText variant="body">
+                          {formatDisplayDate(entry.dateKey)}
+                        </ThemedText>
+                        {idx === 0 ? (
+                          <View
+                            style={[
+                              styles.weightLatestTag,
+                              { backgroundColor: palette.accentSoft },
+                            ]}
+                          >
+                            <ThemedText
+                              variant="caption"
+                              style={{
+                                color: palette.accentText,
+                                fontSize: 10,
+                                fontWeight: "700",
+                              }}
+                            >
+                              Terbaru
+                            </ThemedText>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.weightRowRight}>
+                        {delta !== null ? (
+                          <View
+                            style={[
+                              styles.weightDeltaPill,
+                              {
+                                backgroundColor: palette.surfaceElevated,
+                                borderColor: palette.border,
+                              },
+                            ]}
+                          >
+                            <ThemedText
+                              variant="caption"
+                              style={[
+                                styles.tabularNum,
+                                {
+                                  color: deltaColor,
+                                  fontSize: 11,
+                                  fontWeight: "700",
+                                },
+                              ]}
+                            >
+                              {delta === 0
+                                ? "Stabil"
+                                : `${delta < 0 ? "▼" : "▲"} ${Math.abs(delta)}`}
+                            </ThemedText>
+                          </View>
+                        ) : null}
+                        <ThemedText
+                          variant="headline"
+                          style={styles.tabularNum}
+                        >
+                          {entry.weightKg} kg
+                        </ThemedText>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </>
           )}
         </View>
       </ScrollView>
@@ -758,6 +912,52 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingVertical: spacing.sm + 2,
+    gap: spacing.sm,
+  },
+  weightIconFrame: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  weightAddBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  weightRowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs + 2,
+    flex: 1,
+  },
+  weightDot: {
+    width: 8,
+    height: 8,
+    borderRadius: radius.full,
+    borderWidth: 1.5,
+  },
+  weightLatestTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  weightRowRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs + 2,
+  },
+  weightDeltaPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   inspectorActionRow: {
     flexDirection: "row",

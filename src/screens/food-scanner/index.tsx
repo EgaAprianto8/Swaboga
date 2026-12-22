@@ -35,6 +35,7 @@ import {
   type AnalyzedFoodItem,
   analyzeFoodPhoto,
   type FoodPhotoAnalysisResult,
+  replaceAnalyzedItemAt,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
 import { radius, spacing } from "@/theme";
@@ -302,6 +303,13 @@ export function FoodScannerScreen({
   const removeItemAt = (index: number) => {
     triggerSelectionHaptic();
     setItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const replaceItemAt = (
+    index: number,
+    replacements: AnalyzedFoodItem[]
+  ) => {
+    setItems((prev) => replaceAnalyzedItemAt(prev, index, replacements));
   };
 
   const updateItemField = (
@@ -761,6 +769,10 @@ export function FoodScannerScreen({
                 onChangeMultiplier={setMultiplier}
                 onUpdateItemField={updateItemField}
                 onRemoveItemAt={removeItemAt}
+                onReplaceItemAt={(index, replacements) =>
+                  replaceItemAt(index, replacements)
+                }
+                apiKey={apiKey}
               />
             ) : null}
 

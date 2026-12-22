@@ -37,6 +37,7 @@
         }
       ],
       "expo-sqlite",
+      "./plugins/with-widget-sky-drawables",
       [
         "expo-camera",
         {
