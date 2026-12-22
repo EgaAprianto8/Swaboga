@@ -28,6 +28,7 @@ import {
   computeBmiSummary,
   GOAL_OPTIONS,
 } from "@/utils/nutrition";
+import { parseDecimalInput } from "@/utils/number";
 
 export function ProfileScreen() {
   const router = useRouter();
@@ -97,7 +98,7 @@ export function ProfileScreen() {
   const bmiSummary = computeBmiSummary(profile.weightKg, profile.heightCm);
 
   const handleQuickWeightSave = async () => {
-    const parsed = Number(weightInput);
+    const parsed = parseDecimalInput(weightInput);
     if (!Number.isFinite(parsed) || parsed < 30 || parsed > 250) {
       setWeightFeedback("Masukkan berat antara 30 hingga 250 kg.");
       return;

@@ -13,6 +13,7 @@ import { PlatformIcon } from "@/components/platform-icon";
 import { ProgressBar } from "@/components/progress-bar";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { ThemedText } from "@/components/themed-text";
+import { useTodayKey } from "@/hooks/use-current-time";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
@@ -52,6 +53,7 @@ function getSourceBadge(source: FoodSource): string {
 
 export function FoodJournalScreen() {
   const router = useRouter();
+  const todayKey = useTodayKey();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
   const {
@@ -160,7 +162,7 @@ export function FoodJournalScreen() {
     <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
       <SubScreenHeader
         title="Jurnal Makan"
-        subtitle={`${formatDisplayDate(selectedDate)} · ${foodLogs.length} item · ${summary.totalCalories} kkal`}
+        subtitle={`${formatDisplayDate(selectedDate, todayKey)} · ${foodLogs.length} item · ${summary.totalCalories} kkal`}
       />
 
       <ScrollView
@@ -210,7 +212,7 @@ export function FoodJournalScreen() {
         </View>
 
         <MyFoodsStrip
-          subtitle="Ketuk 1x untuk langsung tambah ke hari ini"
+          subtitle={`Ketuk 1x untuk langsung tambah ke ${selectedDate === todayKey ? "hari ini" : formatDisplayDate(selectedDate, todayKey)}`}
           onSelectCandidate={(c) => void handleOneTapRelog(c)}
         />
       </ScrollView>
@@ -231,7 +233,7 @@ export function FoodJournalScreen() {
         iconSf="trash.fill"
         iconMaterial="delete-outline"
         title="Hapus Catatan?"
-        message="Catatan makanan berikut akan dihapus dari jurnal hari ini."
+        message="Catatan makanan berikut akan dihapus dari jurnal."
         confirmLabel="Hapus"
         cancelLabel="Batal"
         onCancel={() => {

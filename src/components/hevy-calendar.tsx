@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { PlatformIcon } from "@/components/platform-icon";
 import { ThemedText } from "@/components/themed-text";
+import { useTodayKey } from "@/hooks/use-current-time";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { radius, spacing } from "@/theme";
 import type { DailyTrendPoint } from "@/types/nutrition";
@@ -11,7 +12,6 @@ import {
   getMonthGrid,
   WEEKDAYS_MON_FIRST,
 } from "@/utils/calendar";
-import { getTodayDateKey } from "@/utils/date";
 import { triggerSelectionHaptic } from "@/utils/haptics";
 
 interface HevyCalendarProps {
@@ -38,7 +38,7 @@ export function HevyCalendar({
   onSelectDate,
 }: HevyCalendarProps) {
   const { palette } = useAppTheme();
-  const todayKey = getTodayDateKey();
+  const todayKey = useTodayKey();
 
   const cells = getMonthGrid(year, monthIndex0);
   const pointByDate = new Map(monthlyPoints.map((p) => [p.dateKey, p]));

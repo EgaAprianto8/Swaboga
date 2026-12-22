@@ -567,6 +567,8 @@ function MiniNumberField({
   onChange: (text: string) => void;
 }) {
   const { palette } = useAppTheme();
+  // Keeps partial input such as "12," on screen until the field loses focus.
+  const [draft, setDraft] = useState<string | null>(null);
 
   return (
     <View style={styles.miniField}>
@@ -574,8 +576,12 @@ function MiniNumberField({
         {label}
       </ThemedText>
       <TextInput
-        value={String(value)}
-        onChangeText={onChange}
+        value={draft ?? String(value)}
+        onChangeText={(text) => {
+          setDraft(text);
+          onChange(text.replace(",", "."));
+        }}
+        onBlur={() => setDraft(null)}
         keyboardType="decimal-pad"
         style={[
           styles.miniInput,

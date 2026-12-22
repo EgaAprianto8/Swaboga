@@ -43,6 +43,27 @@ const UNIT_DEFAULT_GRAMS: Record<string, number> = {
   bungkus: 80,
 };
 
+const FRACTION_CHARS: Record<string, string> = {
+  "½": "1/2",
+  "¼": "1/4",
+  "¾": "3/4",
+};
+
+/** Rewrites "1/2" and "1 1/2" as decimals so "/" can still separate foods. */
+function normalizeFractions(text: string): string {
+  return text
+    .replace(/[½¼¾]/g, (char) => ` ${FRACTION_CHARS[char]}`)
+    .replace(
+      /(?:(\d+)\s+)?\b(\d+)\s*\/\s*(\d+)\b/g,
+      (match, whole: string | undefined, top: string, bottom: string) => {
+        const value = Number(whole ?? 0) + Number(top) / Number(bottom);
+        return Number.isFinite(value)
+          ? String(Math.round(value * 100) / 100)
+          : match;
+      }
+    );
+}
+
 function inferPortionFromMatchedFood(
   matchedName: string,
   matchedCategory: string,
@@ -215,8 +236,9 @@ export function parseNaturalFoodWithTkpiOffline(
     throw new Error("Tulis makanan terlebih dahulu untuk dihitung.");
   }
 
-  const segments = cleaned
-    .split(/(?:,|&|\/|;|\n|\+|\bdan\b|\bsama\b|\bdengan\b|\bserta\b)/i)
+  // A comma between two digits is a decimal, as in "1,5 porsi".
+  const segments = normalizeFractions(cleaned)
+    .split(/(?:(?<!\d),|,(?!\d)|&|\/|;|\n|\+|\bdan\b|\bsama\b|\bdengan\b|\bserta\b)/i)
     .map((s) => s.trim())
     .filter((s) => s.length >= 2);
 

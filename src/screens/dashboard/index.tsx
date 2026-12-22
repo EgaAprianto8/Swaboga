@@ -16,6 +16,7 @@ import { ProgressBar } from "@/components/progress-bar";
 import { ScreenHeader } from "@/components/screen-header";
 import { SwabogaSlimMealWidgetCard } from "@/components/swaboga-widget-preview";
 import { ThemedText } from "@/components/themed-text";
+import { useCurrentTime } from "@/hooks/use-current-time";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
@@ -24,9 +25,9 @@ import {
   formatDisplayDate,
   formatShortWeekday,
   getRecentDateKeys,
-  getTodayDateKey,
   parseDateKey,
   shiftDateKey,
+  toLocalDateKey,
 } from "@/utils/date";
 import { triggerSelectionHaptic } from "@/utils/haptics";
 import { inferDefaultMealType } from "@/utils/my-foods";
@@ -50,6 +51,7 @@ export function DashboardScreen() {
     adjustWater,
   } = useSwaboga();
   const [showHydrationModal, setShowHydrationModal] = useState(false);
+  const now = useCurrentTime();
 
   if (status === "loading") {
     return (
@@ -90,7 +92,7 @@ export function DashboardScreen() {
     return <Redirect href="/onboarding" />;
   }
 
-  const todayKey = getTodayDateKey();
+  const todayKey = toLocalDateKey(now);
   const weekStripKeys = getRecentDateKeys(todayKey, 7);
   const loggedDateSet = new Set(loggedDates);
 
@@ -114,8 +116,8 @@ export function DashboardScreen() {
     );
   };
 
-  const currentMealSlot = inferDefaultMealType();
-  const currentDayPhase = inferWidgetDayPhase();
+  const currentMealSlot = inferDefaultMealType(now);
+  const currentDayPhase = inferWidgetDayPhase(now);
   const waterPct = Math.round(
     (waterMl / Math.max(1, profile.dailyWaterMl)) * 100
   );
@@ -181,7 +183,7 @@ export function DashboardScreen() {
               style={styles.dateTitleWrap}
             >
               <ThemedText variant="headline">
-                {formatDisplayDate(selectedDate)}
+                {formatDisplayDate(selectedDate, todayKey)}
               </ThemedText>
             </Pressable>
 

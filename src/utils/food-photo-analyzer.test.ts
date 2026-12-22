@@ -227,3 +227,17 @@ test("rescaleAnalyzedItem scales nutrition to the new weight and restores the or
   const unknownWeight = { ...rice, estimatedGrams: 0 };
   assert.equal(rescaleAnalyzedItem(unknownWeight, 200).calories, 195);
 });
+
+test("Gemini error mapping does not read 'generate' as a rate limit", () => {
+  const unsupported = new Error("Model does not support generateContent");
+  assert.equal(isTransientGeminiCapacityError(unsupported), false);
+  assert.equal(
+    mapFriendlyApiError(unsupported).message,
+    "Model does not support generateContent"
+  );
+  assert.equal(isTransientGeminiCapacityError(new Error("Rate limit hit")), true);
+  assert.match(
+    mapFriendlyApiError(new Error("The request timed out")).message,
+    /timeout/
+  );
+});

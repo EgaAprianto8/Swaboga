@@ -266,7 +266,7 @@ export function HydrationCustomModal({
               <ThemedText variant="caption">
                 {mode === "add"
                   ? "Jumlah yang diminum (ml)"
-                  : "Total hidrasi hari ini (ml)"}
+                  : "Total hidrasi (ml)"}
               </ThemedText>
               <View
                 style={[

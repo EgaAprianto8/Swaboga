@@ -81,6 +81,9 @@ export function EditFoodLogModal({
   const handleScale = (factor: number) => {
     triggerSelectionHaptic();
     setSelectedScale(factor);
+    setPortionLabel(
+      factor === 1 ? item.portionLabel : `${factor}x (${item.portionLabel})`
+    );
     setCaloriesText(String(Math.round(item.calories * factor)));
     setProteinText(String(round1(item.proteinG * factor)));
     setCarbsText(String(round1(item.carbsG * factor)));

@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  BackHandler,
   Easing,
   Platform,
   Pressable,
@@ -159,6 +160,17 @@ export function OnboardingScreen() {
       goBackOrHome(router);
     }
   };
+
+  // Android's back button returns to the previous step instead of closing the app.
+  useEffect(() => {
+    if (step === 0) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setErrorText(null);
+      setStep((s) => Math.max(0, s - 1));
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
 
   const handleNextStep = () => {
     const validationError = validateOnboardingStep(step, numericDraft);

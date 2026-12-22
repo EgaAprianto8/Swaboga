@@ -40,3 +40,15 @@ test("parseNaturalFoodWithTkpiOffline splits ampersand '&' cleanly and never giv
   assert.ok(milk?.name.toLowerCase().includes("susu"));
   assert.ok(milk?.portionLabel.includes("gelas"));
 });
+
+test("parseNaturalFoodWithTkpiOffline reads fractions and decimal commas as one amount", () => {
+  const gramsOf = (text: string) =>
+    parseNaturalFoodWithTkpiOffline(text).items.map((i) => i.estimatedGrams);
+
+  assert.deepEqual(gramsOf("1/2 porsi nasi putih"), [75]);
+  assert.deepEqual(gramsOf("½ porsi nasi putih"), [75]);
+  assert.deepEqual(gramsOf("1 1/2 porsi nasi putih"), [225]);
+  assert.deepEqual(gramsOf("1,5 porsi nasi putih"), [225]);
+  assert.deepEqual(gramsOf("1 porsi nasi putih,2 butir telur"), [150, 110]);
+  assert.deepEqual(gramsOf("nasi putih/telur"), [150, 55]);
+});
