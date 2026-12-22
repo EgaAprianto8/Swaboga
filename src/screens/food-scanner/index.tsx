@@ -1,8 +1,15 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import * as Linking from "expo-linking";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -41,6 +48,7 @@ import {
 import { radius, spacing } from "@/theme";
 import type { MealType } from "@/types/nutrition";
 import { MAX_PHOTO_CONTEXT_LENGTH } from "@/utils/ai-guard";
+import { getTodayDateKey } from "@/utils/date";
 import {
   triggerSelectionHaptic,
   triggerSuccessHaptic,
@@ -69,10 +77,14 @@ export function FoodScannerScreen({
 }: FoodScannerScreenProps = {}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ meal?: string; mode?: string }>();
+  const params = useLocalSearchParams<{
+    meal?: string;
+    mode?: string;
+    source?: string;
+  }>();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
-  const { selectedDate, addFoodLog } = useSwaboga();
+  const { selectedDate, setSelectedDate, addFoodLog } = useSwaboga();
 
   const [scanMode, setScanMode] = useState<FoodScanMode>(() =>
     initialMode === "barcode" || params.mode === "barcode" ? "barcode" : "photo"
@@ -141,6 +153,24 @@ export function FoodScannerScreen({
       void requestPermission();
     }
   }, [permission, requestPermission, scanMode, selectedImage]);
+
+  // A widget tap always means "log what I am eating now", even when the app was
+  // left open on another day, meal, or scan mode. An unsaved photo is kept.
+  const prepareForWidgetTap = useEffectEvent(() => {
+    if (selectedImage) return;
+    setSelectedDate(getTodayDateKey());
+    setMealType(parseMealParamOrDefault(undefined));
+    setScanMode("photo");
+  });
+
+  const openedFromWidget = params.source === "widget";
+  useEffect(() => {
+    if (!openedFromWidget) return;
+    prepareForWidgetTap();
+    // Repeat taps reuse this screen with the same params, so listen for the link too.
+    const sub = Linking.addEventListener("url", () => prepareForWidgetTap());
+    return () => sub.remove();
+  }, [openedFromWidget]);
 
   const handleSaveInlineKey = async () => {
     const trimmed = keyInput.trim();

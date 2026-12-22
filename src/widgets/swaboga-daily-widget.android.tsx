@@ -13,6 +13,7 @@ import {
   fillMaxSize,
   fillMaxWidth,
   height,
+  openURL,
   padding,
   size,
   width,
@@ -85,9 +86,18 @@ const SwabogaAndroidWidgetLayout = (props: SwabogaWidgetSnapshot) => {
       ? "Ketuk untuk mencatat makanan pertama"
       : `${props.weeklyStreak} streak · ${props.nextReminderLabel}`;
 
+  const cameraUrl = "kaloop://food-scanner?source=widget";
+  // The empty state tells the user to tap to log, so the whole widget opens the camera.
+  const widgetUrl = props.calorieState === "empty" ? cameraUrl : "kaloop://";
+
   return (
     <Box
-      modifiers={[fillMaxSize(), cornerRadius(20), background(fallbackBg)]}
+      modifiers={[
+        fillMaxSize(),
+        cornerRadius(20),
+        background(fallbackBg),
+        openURL(widgetUrl),
+      ]}
     >
       <Image
         source={{ uri: skyAsset }}
@@ -247,7 +257,7 @@ const SwabogaAndroidWidgetLayout = (props: SwabogaWidgetSnapshot) => {
 
           <Spacer modifiers={[height(6)]} />
 
-          {/* Footer with Iconized Macros (CompactMacroIcons parity) & Catat + */}
+          {/* Footer with Iconized Macros (CompactMacroIcons parity) */}
           {/* Keep each Row to 3 children max so Jetpack Glance RemoteViews never clips >10 items. */}
           <Box modifiers={[fillMaxWidth()]}>
             <Row
@@ -318,21 +328,24 @@ const SwabogaAndroidWidgetLayout = (props: SwabogaWidgetSnapshot) => {
                 </Text>
               </Row>
             </Row>
-
-            <Row
-              modifiers={[fillMaxWidth()]}
-              horizontalAlignment="end"
-              verticalAlignment="center"
-            >
-              <Text
-                color="#86EFAC"
-                style={{ fontSize: 11, fontWeight: "700" }}
-              >
-                Catat +
-              </Text>
-            </Row>
           </Box>
         </Column>
+      </Box>
+
+      {/* Catat + sits above the deck so its tap area can be larger than the text. */}
+      <Box contentAlignment="bottomEnd" modifiers={[fillMaxSize()]}>
+        <Box
+          contentAlignment="bottomEnd"
+          modifiers={[
+            size(112, 52),
+            padding(0, 0, 22, 19),
+            openURL(cameraUrl),
+          ]}
+        >
+          <Text color="#86EFAC" style={{ fontSize: 11, fontWeight: "700" }}>
+            Catat +
+          </Text>
+        </Box>
       </Box>
     </Box>
   );
