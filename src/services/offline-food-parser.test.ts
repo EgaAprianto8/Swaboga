@@ -52,3 +52,14 @@ test("parseNaturalFoodWithTkpiOffline reads fractions and decimal commas as one 
   assert.deepEqual(gramsOf("1 porsi nasi putih,2 butir telur"), [150, 110]);
   assert.deepEqual(gramsOf("nasi putih/telur"), [150, 55]);
 });
+
+test("parseNaturalFoodWithTkpiOffline reports drinks it only knows as dry leaves or powder", () => {
+  const result = parseNaturalFoodWithTkpiOffline(
+    "nasi putih, es teh manis, kopi susu"
+  );
+  assert.deepEqual(result.items.map((i) => i.name), ["Nasi"]);
+  assert.deepEqual(result.unmatchedFoods, ["es teh manis", "kopi susu"]);
+
+  const noodles = parseNaturalFoodWithTkpiOffline("mie goreng").items[0];
+  assert.doesNotMatch(noodles.name, /kerupuk/i);
+});

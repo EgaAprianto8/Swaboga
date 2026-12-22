@@ -39,6 +39,8 @@ export interface FoodPhotoAnalysisResult {
   notes: string;
   items: AnalyzedFoodItem[];
   matchedTkpiNames?: string[];
+  /** Foods the local data could not match, so they are missing from the total. */
+  unmatchedFoods?: string[];
   modelUsed?: string;
 }
 

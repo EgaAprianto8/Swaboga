@@ -1,4 +1,8 @@
-import { scaleTkpiNutrients, searchTkpiFoods } from "../data/tkpi";
+import {
+  scaleTkpiNutrients,
+  searchTkpiFoods,
+  type TkpiFoodItem,
+} from "../data/tkpi";
 import type {
   AnalyzedFoodItem,
   FoodPhotoAnalysisResult,
@@ -224,6 +228,28 @@ function parseQuantityAndQuery(segment: string): {
   };
 }
 
+const NOT_AS_SERVED_WORDS = [
+  "daun kering",
+  "bubuk",
+  "tepung",
+  "kerupuk",
+  "batang",
+];
+
+/**
+ * Finds the closest TKPI row that is eaten the way it is listed. Tea leaves or
+ * coffee powder scaled to a full glass would add hundreds of calories.
+ */
+function findServedFood(query: string): TkpiFoodItem | undefined {
+  const queryLower = query.toLowerCase();
+  return searchTkpiFoods(query, "Semua", 10).find((item) => {
+    const nameLower = item.name.toLowerCase();
+    return NOT_AS_SERVED_WORDS.every(
+      (word) => !nameLower.includes(word) || queryLower.includes(word)
+    );
+  });
+}
+
 /**
  * Parses free-form Indonesian meal text locally using TKPI nutrient tables
  * as a silent offline / no-API-key fallback behind the unified meal logger.
@@ -244,6 +270,7 @@ export function parseNaturalFoodWithTkpiOffline(
 
   const items: AnalyzedFoodItem[] = [];
   const matchedTkpiNames: string[] = [];
+  const unmatchedFoods: string[] = [];
 
   for (const segment of segments) {
     const parsed = parseQuantityAndQuery(segment);
@@ -254,18 +281,13 @@ export function parseNaturalFoodWithTkpiOffline(
 
     if (!query) continue;
 
-    // Try exact multi-word query first, then single-word fallback if needed.
-    let matches = searchTkpiFoods(query, "Semua", 1);
-    if (matches.length === 0) {
-      const words = query.split(/\s+/).filter((w) => w.length >= 3);
-      for (const word of words) {
-        matches = searchTkpiFoods(word, "Semua", 1);
-        if (matches.length > 0) break;
-      }
+    // Fall back to the first word only: it names the food in Indonesian, while
+    // later words such as "manis" match unrelated items.
+    const best = findServedFood(query) ?? findServedFood(query.split(" ")[0]);
+    if (!best) {
+      unmatchedFoods.push(segment);
+      continue;
     }
-
-    const best = matches[0];
-    if (!best) continue;
 
     const inferred = inferPortionFromMatchedFood(
       best.name,
@@ -310,6 +332,7 @@ export function parseNaturalFoodWithTkpiOffline(
     confidence: "medium",
     notes: `Terurai ${items.length} item (${Math.round(totalKcal)} kkal) dari basis data gizi lokal.`,
     matchedTkpiNames,
+    unmatchedFoods,
     items,
   };
 }

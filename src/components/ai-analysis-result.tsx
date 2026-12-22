@@ -144,6 +144,11 @@ export function AiFoodAnalysisView({
             Porsi sulit dipastikan dari foto ini. Cek beratnya.
           </ThemedText>
         ) : null}
+        {analysis.unmatchedFoods?.length ? (
+          <ThemedText variant="caption" style={{ color: palette.text }}>
+            Belum terhitung: {analysis.unmatchedFoods.join(", ")}.
+          </ThemedText>
+        ) : null}
         {analysis.modelUsed && analysis.notes ? (
           <ThemedText variant="caption" numberOfLines={3}>
             {analysis.notes}

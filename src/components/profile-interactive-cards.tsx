@@ -100,7 +100,9 @@ export function DailyNeedsInteractiveCard({
       secondaryValue: netDeltaLabel,
       highlightColor: palette.accentText,
       insight: goalMeta
-        ? `${goalMeta.label}: ${goalMeta.description} (selisih ${netDeltaLabel} dari TDEE).`
+        ? netDeltaFromTdee === 0
+          ? `${goalMeta.label}: ${goalMeta.description}.`
+          : `${goalMeta.label}: ${goalMeta.description} (selisih ${netDeltaLabel} dari TDEE).`
         : "Target kalori harian yang disesuaikan dengan tujuan berat badanmu.",
     },
     {
