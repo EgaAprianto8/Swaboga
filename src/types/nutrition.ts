@@ -74,6 +74,20 @@ export interface FoodLogUpdateInput {
   fatG?: number;
 }
 
+export interface BarcodeProduct {
+  barcode: string;
+  name: string;
+  brand: string | null;
+  portionLabel: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  basis: "serving" | "100g";
+  /** False when the source listed calories but not all three macros. */
+  macrosComplete: boolean;
+}
+
 export interface QuickFoodCandidate {
   foodName: string;
   portionLabel: string;

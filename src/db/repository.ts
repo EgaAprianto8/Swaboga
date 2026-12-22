@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import { Platform } from "react-native";
 
 import type {
+  BarcodeProduct,
   DailyTrendPoint,
   FoodLog,
   FoodLogUpdateInput,
@@ -12,6 +13,7 @@ import type {
   UserProfile,
   WeightLog,
 } from "@/types/nutrition";
+import { toBarcodeKey } from "@/utils/barcode-product";
 import { calculateNutritionTargets } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
 
@@ -67,6 +69,8 @@ export interface SwabogaRepository {
   getAllLoggedDates(): Promise<string[]>;
   getWeightLogs(limit?: number): Promise<WeightLog[]>;
   addWeightLog(dateKey: string, weightKg: number): Promise<WeightLog>;
+  getBarcodeProduct(barcode: string): Promise<BarcodeProduct | null>;
+  saveBarcodeProduct(product: BarcodeProduct): Promise<void>;
 }
 
 const DB_NAME = "swaboga.db";
@@ -125,6 +129,17 @@ const SCHEMA_SQL = `
     date_key TEXT NOT NULL,
     weight_kg REAL NOT NULL,
     created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS barcode_products (
+    barcode TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    portion_label TEXT NOT NULL,
+    calories REAL NOT NULL,
+    protein_g REAL NOT NULL,
+    carbs_g REAL NOT NULL,
+    fat_g REAL NOT NULL,
+    updated_at TEXT NOT NULL
   );
 `;
 
@@ -207,6 +222,16 @@ interface WeightLogRow {
   date_key: string;
   weight_kg: number;
   created_at: string;
+}
+
+interface BarcodeProductRow {
+  barcode: string;
+  name: string;
+  portion_label: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
 }
 
 function mapProfileRow(row: ProfileRow): UserProfile {
@@ -585,6 +610,52 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
         createdAt: now,
       };
     },
+
+    async getBarcodeProduct(barcode) {
+      const row = await db.getFirstAsync<BarcodeProductRow>(
+        "SELECT * FROM barcode_products WHERE barcode = ?",
+        [toBarcodeKey(barcode)]
+      );
+      if (!row) return null;
+      return {
+        barcode,
+        name: row.name,
+        brand: null,
+        portionLabel: row.portion_label,
+        calories: row.calories,
+        proteinG: row.protein_g,
+        carbsG: row.carbs_g,
+        fatG: row.fat_g,
+        basis: "serving",
+        macrosComplete: true,
+      };
+    },
+
+    async saveBarcodeProduct(product) {
+      await db.runAsync(
+        `INSERT INTO barcode_products (
+          barcode, name, portion_label, calories, protein_g, carbs_g, fat_g, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(barcode) DO UPDATE SET
+          name = excluded.name,
+          portion_label = excluded.portion_label,
+          calories = excluded.calories,
+          protein_g = excluded.protein_g,
+          carbs_g = excluded.carbs_g,
+          fat_g = excluded.fat_g,
+          updated_at = excluded.updated_at`,
+        [
+          toBarcodeKey(product.barcode),
+          product.name,
+          product.portionLabel,
+          product.calories,
+          product.proteinG,
+          product.carbsG,
+          product.fatG,
+          new Date().toISOString(),
+        ]
+      );
+    },
   };
 }
 
@@ -594,6 +665,7 @@ interface WebSnapshot {
   foodLogs: FoodLog[];
   waterByDate: Record<string, number>;
   weightLogs: WeightLog[];
+  barcodeProducts: Record<string, BarcodeProduct>;
   nextId: number;
 }
 
@@ -615,6 +687,7 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
           foodLogs: parsed.foodLogs ?? [],
           waterByDate: parsed.waterByDate ?? {},
           weightLogs: parsed.weightLogs ?? [],
+          barcodeProducts: parsed.barcodeProducts ?? {},
           nextId: parsed.nextId ?? 1,
         };
       }
@@ -627,6 +700,7 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
       foodLogs: [],
       waterByDate: {},
       weightLogs: [],
+      barcodeProducts: {},
       nextId: 1,
     };
   };
@@ -832,6 +906,15 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
       data.weightLogs.push(entry);
       write(data);
       return entry;
+    },
+    async getBarcodeProduct(barcode) {
+      const saved = read().barcodeProducts[toBarcodeKey(barcode)];
+      return saved ? { ...saved, barcode } : null;
+    },
+    async saveBarcodeProduct(product) {
+      const data = read();
+      data.barcodeProducts[toBarcodeKey(product.barcode)] = product;
+      write(data);
     },
   };
 }

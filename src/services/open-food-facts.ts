@@ -1,17 +1,10 @@
-export interface BarcodeProduct {
-  barcode: string;
-  name: string;
-  brand: string | null;
-  portionLabel: string;
-  calories: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-  basis: "serving" | "100g";
-}
+import type { BarcodeProduct } from "@/types/nutrition";
+
+export type { BarcodeProduct };
 
 export type BarcodeLookupResult =
   | { status: "found"; product: BarcodeProduct }
+  | { status: "missing_nutrition"; barcode: string; name: string | null }
   | { status: "not_found"; barcode: string }
   | { status: "error"; message: string };
 
@@ -21,6 +14,7 @@ interface OpenFoodFactsApiResponse {
   product?: {
     product_name?: string;
     product_name_id?: string;
+    product_name_en?: string;
     brands?: string;
     serving_size?: string;
     serving_quantity?: number | string;
@@ -51,6 +45,37 @@ export function isValidBarcode(barcode: string): boolean {
   return /^\d{8,14}$/.test(barcode);
 }
 
+type Nutriments = Record<string, number | string | undefined>;
+
+interface NutrientSet {
+  calories: number;
+  proteinG: number | null;
+  carbsG: number | null;
+  fatG: number | null;
+}
+
+/** Reads one complete set so values with different bases never get mixed. */
+function readNutrientSet(
+  nutriments: Nutriments,
+  suffix: string
+): NutrientSet | null {
+  const read = (key: string) => toFiniteNumber(nutriments[`${key}${suffix}`]);
+
+  const kj = read("energy-kj") ?? read("energy");
+  const calories = read("energy-kcal") ?? (kj !== null ? kj / 4.184 : null);
+  if (calories === null) return null;
+
+  const proteinG = read("proteins");
+  const carbsG = read("carbohydrates");
+  const fatG = read("fat");
+
+  // Zero energy next to real macros is an entry error, not a zero-calorie food.
+  const macroKcal = (proteinG ?? 0) * 4 + (carbsG ?? 0) * 4 + (fatG ?? 0) * 9;
+  if (calories <= 0 && macroKcal >= 5) return null;
+
+  return { calories, proteinG, carbsG, fatG };
+}
+
 /** Parses Open Food Facts v2 payload into a Swaboga-ready nutrition product. */
 export function parseOpenFoodFactsResponse(
   barcode: string,
@@ -64,62 +89,51 @@ export function parseOpenFoodFactsResponse(
   const nutriments = prod.nutriments ?? {};
 
   const rawName =
-    prod.product_name_id?.trim() || prod.product_name?.trim() || "";
-  if (!rawName) {
-    return { status: "not_found", barcode };
-  }
-
+    prod.product_name_id?.trim() ||
+    prod.product_name?.trim() ||
+    prod.product_name_en?.trim() ||
+    "";
   const brand = prod.brands?.split(",")[0]?.trim() || null;
   const displayName =
     brand && !rawName.toLowerCase().includes(brand.toLowerCase())
-      ? `${brand} ${rawName}`
+      ? `${brand} ${rawName}`.trim()
       : rawName;
 
-  const kcalServing = toFiniteNumber(nutriments["energy-kcal_serving"]);
-  const kcal100g =
-    toFiniteNumber(nutriments["energy-kcal_100g"]) ??
-    toFiniteNumber(nutriments["energy-kcal"]) ??
-    (() => {
-      const kj = toFiniteNumber(nutriments["energy-kj_100g"]);
-      return kj !== null ? kj / 4.184 : null;
-    })();
+  // Some products only have values entered in the "prepared" columns.
+  const serving =
+    readNutrientSet(nutriments, "_serving") ??
+    readNutrientSet(nutriments, "_prepared_serving");
+  const per100g =
+    readNutrientSet(nutriments, "_100g") ??
+    readNutrientSet(nutriments, "_prepared_100g");
 
-  const useServing = kcalServing !== null && kcalServing > 0;
-  const suffix = useServing ? "_serving" : "_100g";
+  const useServing = serving !== null && serving.calories > 0;
+  const values = useServing ? serving : (per100g ?? serving);
+  if (!values) {
+    return { status: "missing_nutrition", barcode, name: displayName || null };
+  }
 
-  const calories = Math.round(useServing ? kcalServing : (kcal100g ?? 0));
-  const proteinG = round1(
-    toFiniteNumber(nutriments[`proteins${suffix}`]) ??
-      toFiniteNumber(nutriments.proteins) ??
-      0
-  );
-  const carbsG = round1(
-    toFiniteNumber(nutriments[`carbohydrates${suffix}`]) ??
-      toFiniteNumber(nutriments.carbohydrates) ??
-      0
-  );
-  const fatG = round1(
-    toFiniteNumber(nutriments[`fat${suffix}`]) ??
-      toFiniteNumber(nutriments.fat) ??
-      0
-  );
-
-  const portionLabel = useServing
-    ? prod.serving_size?.trim() || "1 sajian"
-    : "100 g";
+  const basis = values === serving ? "serving" : "100g";
 
   return {
     status: "found",
     product: {
       barcode,
-      name: displayName,
+      name: displayName || `Produk ${barcode}`,
       brand,
-      portionLabel,
-      calories,
-      proteinG,
-      carbsG,
-      fatG,
-      basis: useServing ? "serving" : "100g",
+      portionLabel:
+        basis === "serving"
+          ? prod.serving_size?.trim() || "1 sajian"
+          : "100 g",
+      calories: Math.round(values.calories),
+      proteinG: round1(values.proteinG ?? 0),
+      carbsG: round1(values.carbsG ?? 0),
+      fatG: round1(values.fatG ?? 0),
+      basis,
+      macrosComplete:
+        values.proteinG !== null &&
+        values.carbsG !== null &&
+        values.fatG !== null,
     },
   };
 }
@@ -139,7 +153,7 @@ export async function fetchProductByBarcode(
   const timeout = setTimeout(() => controller.abort(), 10000);
 
   try {
-    const url = `https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=code,product_name,product_name_id,brands,serving_size,serving_quantity,nutriments`;
+    const url = `https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=code,product_name,product_name_id,product_name_en,brands,serving_size,serving_quantity,nutriments`;
     const response = await fetch(url, {
       signal: controller.signal,
       headers: {
