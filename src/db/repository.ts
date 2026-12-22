@@ -451,20 +451,18 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
     },
 
     async adjustWaterByDate(dateKey, deltaMl) {
-      const current = await this.getWaterByDate(dateKey);
-      const next = Math.max(0, current + deltaMl);
       const now = new Date().toISOString();
 
       await db.runAsync(
         `INSERT INTO water_logs (date_key, amount_ml, updated_at)
-         VALUES (?, ?, ?)
+         VALUES (?, MAX(0, ?), ?)
          ON CONFLICT(date_key) DO UPDATE SET
-           amount_ml = excluded.amount_ml,
+           amount_ml = MAX(0, amount_ml + ?),
            updated_at = excluded.updated_at`,
-        [dateKey, next, now]
+        [dateKey, deltaMl, now, deltaMl]
       );
 
-      return next;
+      return this.getWaterByDate(dateKey);
     },
 
     async getRecentTrends(dateKeys) {
@@ -939,6 +937,8 @@ export function getSwabogaRepository(): Promise<SwabogaRepository> {
         );
         return createWebStorageFallbackRepository();
       }
+      // Let the next call open the database again instead of reusing this failure.
+      repositoryPromise = null;
       throw error;
     }
   })();

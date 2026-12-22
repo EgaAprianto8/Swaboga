@@ -6,6 +6,7 @@ import { PlatformIcon } from "@/components/platform-icon";
 import { ProgressBar } from "@/components/progress-bar";
 import { ThemedText } from "@/components/themed-text";
 import { WeightAvatarBadge } from "@/components/weight-visuals";
+import { useTodayKey } from "@/hooks/use-current-time";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { radius, spacing } from "@/theme";
 import type { UserProfile, WeightLog } from "@/types/nutrition";
@@ -16,6 +17,7 @@ import {
   computeBmiSummary,
   GOAL_OPTIONS,
 } from "@/utils/nutrition";
+import { parseDecimalInput } from "@/utils/number";
 
 type NeedsViewMode = "amount" | "ratio";
 type NeedRowKey =
@@ -98,7 +100,9 @@ export function DailyNeedsInteractiveCard({
       secondaryValue: netDeltaLabel,
       highlightColor: palette.accentText,
       insight: goalMeta
-        ? `${goalMeta.label}: ${goalMeta.description} (selisih ${netDeltaLabel} dari TDEE).`
+        ? netDeltaFromTdee === 0
+          ? `${goalMeta.label}: ${goalMeta.description}.`
+          : `${goalMeta.label}: ${goalMeta.description} (selisih ${netDeltaLabel} dari TDEE).`
         : "Target kalori harian yang disesuaikan dengan tujuan berat badanmu.",
     },
     {
@@ -416,8 +420,9 @@ export function WeightTrackerInteractiveCard({
   onSaveWeight,
 }: WeightTrackerInteractiveCardProps) {
   const { palette } = useAppTheme();
+  const todayKey = useTodayKey();
 
-  const numericCandidate = Number(weightInput.trim().replace(",", "."));
+  const numericCandidate = parseDecimalInput(weightInput);
   const previewWeightKg =
     Number.isFinite(numericCandidate) &&
     numericCandidate >= 25 &&
@@ -707,7 +712,7 @@ export function WeightTrackerInteractiveCard({
                     variant="caption"
                     style={[styles.tabularNum, { fontWeight: "600" }]}
                   >
-                    {formatDisplayDate(log.dateKey)} · {log.weightKg} kg
+                    {formatDisplayDate(log.dateKey, todayKey)} · {log.weightKg} kg
                   </ThemedText>
                   {diff !== null && diff !== 0 ? (
                     <ThemedText

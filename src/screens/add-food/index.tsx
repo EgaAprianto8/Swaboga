@@ -18,6 +18,7 @@ import { PlatformIcon } from "@/components/platform-icon";
 import { ScreenHeader } from "@/components/screen-header";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { ThemedText } from "@/components/themed-text";
+import { useCurrentTime } from "@/hooks/use-current-time";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
@@ -39,9 +40,13 @@ import {
   triggerSelectionHaptic,
   triggerSuccessHaptic,
 } from "@/utils/haptics";
-import { parseMealParamOrDefault } from "@/utils/my-foods";
+import {
+  inferDefaultMealType,
+  parseMealParamOrDefault,
+} from "@/utils/my-foods";
 import { goBackOrHome } from "@/utils/navigation";
 import { MEAL_OPTIONS } from "@/utils/nutrition";
+import { parseDecimalInput } from "@/utils/number";
 import {
   type CustomQuickFoodItem,
   pickQuickFoodHistorySuggestions,
@@ -83,9 +88,12 @@ export function AddFoodScreen({
   } = useSwaboga();
 
   const [mode, setMode] = useState<InputMode>(() => parseTabParam(params.tab));
-  const [mealType, setMealType] = useState<MealType>(() =>
-    parseMealParamOrDefault(params.meal)
+  // The tab stays mounted all day, so its meal follows the clock until picked.
+  const now = useCurrentTime();
+  const [pickedMeal, setPickedMeal] = useState<MealType | null>(() =>
+    isTabScreen ? null : parseMealParamOrDefault(params.meal)
   );
+  const mealType = pickedMeal ?? inferDefaultMealType(now);
 
   // Smart natural-language logger state (Cloud AI + silent local TKPI fallback)
   const [apiKey, setApiKey] = useState<string | null>(null);
@@ -133,6 +141,19 @@ export function AddFoodScreen({
   const activeMealLabel =
     MEAL_OPTIONS.find((opt) => opt.value === mealType)?.label ?? "Makan";
 
+  const resetManualForm = () => {
+    setFoodName("");
+    setPortionLabel("1 porsi");
+    setCaloriesText("");
+    setProteinText("0");
+    setCarbsText("0");
+    setFatText("0");
+    setManualSource("manual");
+    setSelectedPreset(null);
+    setPresetMultiplier(1);
+    setSaveAsQuickPick(false);
+  };
+
   const finishLogging = (toastMessage: string) => {
     triggerSuccessHaptic();
     showToast(toastMessage);
@@ -140,6 +161,8 @@ export function AddFoodScreen({
       setQueryText("");
       setAnalysis(null);
       setParsedItems([]);
+      setPickedMeal(null);
+      resetManualForm();
       router.replace("/");
     } else {
       goBackOrHome(router);
@@ -278,10 +301,10 @@ export function AddFoodScreen({
 
   const handleSaveManual = async () => {
     const cleanName = foodName.trim();
-    const calories = Number(caloriesText);
-    const proteinG = Number(proteinText || "0");
-    const carbsG = Number(carbsText || "0");
-    const fatG = Number(fatText || "0");
+    const calories = parseDecimalInput(caloriesText);
+    const proteinG = parseDecimalInput(proteinText || "0");
+    const carbsG = parseDecimalInput(carbsText || "0");
+    const fatG = parseDecimalInput(fatText || "0");
 
     if (!cleanName) {
       setErrorText("Nama makanan wajib diisi.");
@@ -299,7 +322,7 @@ export function AddFoodScreen({
       !Number.isFinite(fatG) ||
       fatG < 0
     ) {
-      setErrorText("Nilai protein, karbohidrat, dan lemak tidak boleh negatif.");
+      setErrorText("Isi protein, karbohidrat, dan lemak dengan angka 0 atau lebih.");
       return;
     }
 
@@ -458,7 +481,7 @@ export function AddFoodScreen({
                 </Pressable>
               </View>
 
-              <MealSlotSelector value={mealType} onChange={setMealType} compact />
+              <MealSlotSelector value={mealType} onChange={setPickedMeal} compact />
 
               <TextInput
                 value={queryText}
@@ -807,7 +830,7 @@ export function AddFoodScreen({
 
             <View style={[styles.card, cardSurfaceStyle]}>
               <ThemedText variant="headline">Detail Asupan</ThemedText>
-              <MealSlotSelector value={mealType} onChange={setMealType} compact />
+              <MealSlotSelector value={mealType} onChange={setPickedMeal} compact />
 
               <View style={styles.field}>
                 <ThemedText variant="caption">Nama Makanan</ThemedText>

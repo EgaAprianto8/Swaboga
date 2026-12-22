@@ -83,7 +83,7 @@ const SwabogaAndroidWidgetLayout = (props: SwabogaWidgetSnapshot) => {
   const subtitle =
     props.calorieState === "empty"
       ? "Ketuk untuk mencatat makanan pertama"
-      : `${props.weeklyStreak} streak · ${props.nextReminderLabel}`;
+      : `${props.weeklyStreak} minggu · ${props.nextReminderLabel}`;
 
   return (
     <Box

@@ -63,7 +63,9 @@ test("computeWeeklyConsistencyStreak matches Hevy active-week logic", () => {
 test("classifyCalendarDay labels intake states relative to target calories", () => {
   assert.equal(classifyCalendarDay(0, 2000), "empty");
   assert.equal(classifyCalendarDay(900, 2000), "logged");
+  assert.equal(classifyCalendarDay(1690, 2000), "logged");
+  assert.equal(classifyCalendarDay(1700, 2000), "on_target");
   assert.equal(classifyCalendarDay(1800, 2000), "on_target");
   assert.equal(classifyCalendarDay(2200, 2000), "on_target");
-  assert.equal(classifyCalendarDay(2500, 2000), "over");
+  assert.equal(classifyCalendarDay(2210, 2000), "over");
 });

@@ -9,14 +9,18 @@ import { PlatformIcon } from "@/components/platform-icon";
 import { ScreenHeader } from "@/components/screen-header";
 import { ThemedText } from "@/components/themed-text";
 import { WeightSparklineChart } from "@/components/weight-visuals";
+import { useTodayKey } from "@/hooks/use-current-time";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { radius, spacing } from "@/theme";
 import type { DailyTrendPoint, FoodLog } from "@/types/nutrition";
-import { getYearMonthPrefix, shiftMonth } from "@/utils/calendar";
+import {
+  classifyCalendarDay,
+  getYearMonthPrefix,
+  shiftMonth,
+} from "@/utils/calendar";
 import {
   formatDisplayDate,
-  getTodayDateKey,
   parseDateKey,
 } from "@/utils/date";
 import { triggerSelectionHaptic } from "@/utils/haptics";
@@ -49,7 +53,7 @@ export function HistoryScreen() {
     getFoodLogsByDate,
   } = useSwaboga();
 
-  const todayKey = getTodayDateKey();
+  const todayKey = useTodayKey();
   const todayDate = parseDateKey(todayKey);
 
   const [calYear, setCalYear] = useState(todayDate.getFullYear());
@@ -57,6 +61,7 @@ export function HistoryScreen() {
   const [calendarDateKey, setCalendarDateKey] = useState(todayKey);
   const [monthlyPoints, setMonthlyPoints] = useState<DailyTrendPoint[]>([]);
   const [inspectedLogs, setInspectedLogs] = useState<FoodLog[]>([]);
+  const [inspectedWaterMl, setInspectedWaterMl] = useState(0);
 
   const [trendPeriod, setTrendPeriod] = useState<TrendPeriod>("7d");
   const [rangePoints, setRangePoints] = useState<DailyTrendPoint[]>([]);
@@ -87,21 +92,24 @@ export function HistoryScreen() {
     [getMonthlySummaries]
   );
 
-  const loadDayDetails = useCallback(
-    async (dateKey: string) => {
-      const logs = await getFoodLogsByDate(dateKey);
-      setInspectedLogs(logs);
-    },
-    [getFoodLogsByDate]
-  );
-
   useEffect(() => {
     void loadMonth(calYear, calMonth0);
   }, [calMonth0, calYear, loadMonth, loggedDates]);
 
   useEffect(() => {
-    void loadDayDetails(calendarDateKey);
-  }, [calendarDateKey, loadDayDetails, loggedDates]);
+    let active = true;
+    void Promise.all([
+      getFoodLogsByDate(calendarDateKey),
+      getTrendsInRange(calendarDateKey, calendarDateKey),
+    ]).then(([logs, points]) => {
+      if (!active) return;
+      setInspectedLogs(logs);
+      setInspectedWaterMl(points[0]?.waterMl ?? 0);
+    });
+    return () => {
+      active = false;
+    };
+  }, [calendarDateKey, getFoodLogsByDate, getTrendsInRange, loggedDates]);
 
   const activeSourcePoints = trendPeriod === "7d" ? recentTrends : rangePoints;
   const activeSummary = useMemo(
@@ -147,9 +155,6 @@ export function HistoryScreen() {
     setCalendarDateKey(todayKey);
   };
 
-  const inspectedSummary = monthlyPoints.find(
-    (p) => p.dateKey === calendarDateKey
-  );
   const inspectedCalories = inspectedLogs.reduce(
     (sum, item) => sum + item.calories,
     0
@@ -236,7 +241,7 @@ export function HistoryScreen() {
               <View>
                 <ThemedText variant="caption">RINGKASAN TANGGAL</ThemedText>
                 <ThemedText variant="headline">
-                  {formatDisplayDate(calendarDateKey)}
+                  {formatDisplayDate(calendarDateKey, todayKey)}
                 </ThemedText>
               </View>
             </View>
@@ -273,7 +278,7 @@ export function HistoryScreen() {
                 variant="caption"
                 style={[styles.tabularNum, { color: palette.water, fontWeight: "700" }]}
               >
-                {inspectedSummary?.waterMl ?? 0} ml
+                {inspectedWaterMl} ml
               </ThemedText>
             </View>
           </View>
@@ -476,7 +481,7 @@ export function HistoryScreen() {
 
             <ThemedText variant="caption" style={styles.tabularNum}>
               {loggedDaysCount > 0 && inspectedBucket
-                ? `${onTargetDaysCount}/${loggedDaysCount} hari tepat target · ${inspectedBucket.label}: ${inspectedBucket.avgCalories} kkal/hari`
+                ? `${onTargetDaysCount}/${loggedDaysCount} hari sesuai target · ${inspectedBucket.label}: ${inspectedBucket.avgCalories} kkal/hari`
                 : `Garis target: ${profile.dailyCalories} kkal`}
             </ThemedText>
           </View>
@@ -505,7 +510,11 @@ export function HistoryScreen() {
                       )
                     )
                   : 4;
-              const isOver = bucket.avgCalories > profile.dailyCalories;
+              const isOver =
+                classifyCalendarDay(
+                  bucket.avgCalories,
+                  profile.dailyCalories
+                ) === "over";
               const isSelected = inspectedBucket?.key === bucket.key;
               const barColor =
                 bucket.avgCalories === 0
@@ -612,7 +621,8 @@ export function HistoryScreen() {
                         variant="caption"
                         style={[styles.tabularNum, { color }]}
                       >
-                        {arrow} {net > 0 ? `+${net}` : net} kg sejak catatan awal
+                        {arrow} {net > 0 ? `+${net}` : net} kg dari {weightLogs.length} catatan
+                        terakhir
                       </ThemedText>
                     );
                   })()
@@ -701,7 +711,7 @@ export function HistoryScreen() {
                           ]}
                         />
                         <ThemedText variant="body">
-                          {formatDisplayDate(entry.dateKey)}
+                          {formatDisplayDate(entry.dateKey, todayKey)}
                         </ThemedText>
                         {idx === 0 ? (
                           <View

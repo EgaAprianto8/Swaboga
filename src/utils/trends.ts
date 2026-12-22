@@ -1,5 +1,5 @@
 import type { DailyTrendPoint } from "../types/nutrition";
-import { shiftMonth } from "./calendar";
+import { classifyCalendarDay, shiftMonth } from "./calendar";
 import {
   formatShortWeekday,
   getRecentDateKeys,
@@ -173,10 +173,8 @@ export function buildMultiRangeTrendSummary(
     0
   );
 
-  const lowBound = targetCalories * 0.85;
-  const highBound = targetCalories * 1.1;
   const onTargetDaysCount = periodLoggedPoints.filter(
-    (p) => p.totalCalories >= lowBound && p.totalCalories <= highBound
+    (p) => classifyCalendarDay(p.totalCalories, targetCalories) === "on_target"
   ).length;
 
   const nonEmptyBuckets = buckets.filter((b) => b.avgCalories > 0);

@@ -63,7 +63,7 @@ const SwabogaIosWidgetLayout = (
             foregroundStyle("#F8FAFC"),
           ]}
         >
-          {`Kaloop · ${phaseLabel} · ${props.weeklyStreak} streak`}
+          {`Kaloop · ${phaseLabel} · ${props.weeklyStreak} minggu`}
         </Text>
         <Spacer />
         {!isSmall ? (

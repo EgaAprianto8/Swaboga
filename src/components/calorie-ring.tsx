@@ -65,7 +65,7 @@ export function CalorieRing({
           color={strokeColor}
         />
         <ThemedText variant="caption">
-          {isOver ? "Kelebihan" : "Sisa Hari Ini"}
+          {isOver ? "Kelebihan" : "Sisa"}
         </ThemedText>
         <ThemedText
           variant="largeTitle"

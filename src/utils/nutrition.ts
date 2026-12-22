@@ -258,11 +258,12 @@ export interface BmiSummary {
   label: "Kurus" | "Normal" | "Berlebih" | "Obesitas";
 }
 
+/** Thresholds follow Permenkes 41/2014 (Pedoman Gizi Seimbang) for adults. */
 export function computeBmiSummary(weightKg: number, heightCm: number): BmiSummary {
   const safeHeightM = Math.max(1.0, heightCm / 100);
   const bmi = Math.round((weightKg / (safeHeightM * safeHeightM)) * 10) / 10;
   if (bmi < 18.5) return { bmi, label: "Kurus" };
-  if (bmi < 25) return { bmi, label: "Normal" };
-  if (bmi < 30) return { bmi, label: "Berlebih" };
+  if (bmi <= 25) return { bmi, label: "Normal" };
+  if (bmi <= 27) return { bmi, label: "Berlebih" };
   return { bmi, label: "Obesitas" };
 }

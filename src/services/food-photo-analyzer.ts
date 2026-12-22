@@ -39,6 +39,8 @@ export interface FoodPhotoAnalysisResult {
   notes: string;
   items: AnalyzedFoodItem[];
   matchedTkpiNames?: string[];
+  /** Foods the local data could not match, so they are missing from the total. */
+  unmatchedFoods?: string[];
   modelUsed?: string;
 }
 
@@ -306,7 +308,7 @@ export function isTransientGeminiCapacityError(err: unknown): boolean {
     lower.includes("overloaded") ||
     lower.includes("429") ||
     lower.includes("quota") ||
-    lower.includes("rate") ||
+    /\brate[\s_-]?limit/.test(lower) ||
     lower.includes("too many requests")
   );
 }
@@ -333,14 +335,19 @@ export function mapFriendlyApiError(err: unknown): Error {
   if (
     lower.includes("429") ||
     lower.includes("quota") ||
-    lower.includes("rate") ||
+    /\brate[\s_-]?limit/.test(lower) ||
     lower.includes("too many requests")
   ) {
     return new Error(
       "Batas permintaan API tercapai sementara (429). Tunggu 30–60 detik sebelum mencoba lagi, atau gunakan pencarian TKPI Lokal."
     );
   }
-  if (lower.includes("network") || lower.includes("fetch") || lower.includes("timeout")) {
+  if (
+    lower.includes("network") ||
+    lower.includes("fetch") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out")
+  ) {
     return new Error(
       "Koneksi ke layanan Gemini bermasalah atau timeout. Periksa internet Anda lalu coba lagi."
     );

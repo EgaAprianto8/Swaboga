@@ -58,8 +58,10 @@ export function getRecentDateKeys(endDateKey: string, count: number): string[] {
   return keys;
 }
 
-export function formatDisplayDate(dateKey: string): string {
-  const today = getTodayDateKey();
+export function formatDisplayDate(
+  dateKey: string,
+  today: string = getTodayDateKey()
+): string {
   if (dateKey === today) {
     return "Hari Ini";
   }

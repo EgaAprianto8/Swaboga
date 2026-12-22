@@ -1,4 +1,8 @@
-import { scaleTkpiNutrients, searchTkpiFoods } from "../data/tkpi";
+import {
+  scaleTkpiNutrients,
+  searchTkpiFoods,
+  type TkpiFoodItem,
+} from "../data/tkpi";
 import type {
   AnalyzedFoodItem,
   FoodPhotoAnalysisResult,
@@ -42,6 +46,27 @@ const UNIT_DEFAULT_GRAMS: Record<string, number> = {
   sdm: 15,
   bungkus: 80,
 };
+
+const FRACTION_CHARS: Record<string, string> = {
+  "½": "1/2",
+  "¼": "1/4",
+  "¾": "3/4",
+};
+
+/** Rewrites "1/2" and "1 1/2" as decimals so "/" can still separate foods. */
+function normalizeFractions(text: string): string {
+  return text
+    .replace(/[½¼¾]/g, (char) => ` ${FRACTION_CHARS[char]}`)
+    .replace(
+      /(?:(\d+)\s+)?\b(\d+)\s*\/\s*(\d+)\b/g,
+      (match, whole: string | undefined, top: string, bottom: string) => {
+        const value = Number(whole ?? 0) + Number(top) / Number(bottom);
+        return Number.isFinite(value)
+          ? String(Math.round(value * 100) / 100)
+          : match;
+      }
+    );
+}
 
 function inferPortionFromMatchedFood(
   matchedName: string,
@@ -203,6 +228,28 @@ function parseQuantityAndQuery(segment: string): {
   };
 }
 
+const NOT_AS_SERVED_WORDS = [
+  "daun kering",
+  "bubuk",
+  "tepung",
+  "kerupuk",
+  "batang",
+];
+
+/**
+ * Finds the closest TKPI row that is eaten the way it is listed. Tea leaves or
+ * coffee powder scaled to a full glass would add hundreds of calories.
+ */
+function findServedFood(query: string): TkpiFoodItem | undefined {
+  const queryLower = query.toLowerCase();
+  return searchTkpiFoods(query, "Semua", 10).find((item) => {
+    const nameLower = item.name.toLowerCase();
+    return NOT_AS_SERVED_WORDS.every(
+      (word) => !nameLower.includes(word) || queryLower.includes(word)
+    );
+  });
+}
+
 /**
  * Parses free-form Indonesian meal text locally using TKPI nutrient tables
  * as a silent offline / no-API-key fallback behind the unified meal logger.
@@ -215,13 +262,15 @@ export function parseNaturalFoodWithTkpiOffline(
     throw new Error("Tulis makanan terlebih dahulu untuk dihitung.");
   }
 
-  const segments = cleaned
-    .split(/(?:,|&|\/|;|\n|\+|\bdan\b|\bsama\b|\bdengan\b|\bserta\b)/i)
+  // A comma between two digits is a decimal, as in "1,5 porsi".
+  const segments = normalizeFractions(cleaned)
+    .split(/(?:(?<!\d),|,(?!\d)|&|\/|;|\n|\+|\bdan\b|\bsama\b|\bdengan\b|\bserta\b)/i)
     .map((s) => s.trim())
     .filter((s) => s.length >= 2);
 
   const items: AnalyzedFoodItem[] = [];
   const matchedTkpiNames: string[] = [];
+  const unmatchedFoods: string[] = [];
 
   for (const segment of segments) {
     const parsed = parseQuantityAndQuery(segment);
@@ -232,18 +281,13 @@ export function parseNaturalFoodWithTkpiOffline(
 
     if (!query) continue;
 
-    // Try exact multi-word query first, then single-word fallback if needed.
-    let matches = searchTkpiFoods(query, "Semua", 1);
-    if (matches.length === 0) {
-      const words = query.split(/\s+/).filter((w) => w.length >= 3);
-      for (const word of words) {
-        matches = searchTkpiFoods(word, "Semua", 1);
-        if (matches.length > 0) break;
-      }
+    // Fall back to the first word only: it names the food in Indonesian, while
+    // later words such as "manis" match unrelated items.
+    const best = findServedFood(query) ?? findServedFood(query.split(" ")[0]);
+    if (!best) {
+      unmatchedFoods.push(segment);
+      continue;
     }
-
-    const best = matches[0];
-    if (!best) continue;
 
     const inferred = inferPortionFromMatchedFood(
       best.name,
@@ -288,6 +332,7 @@ export function parseNaturalFoodWithTkpiOffline(
     confidence: "medium",
     notes: `Terurai ${items.length} item (${Math.round(totalKcal)} kkal) dari basis data gizi lokal.`,
     matchedTkpiNames,
+    unmatchedFoods,
     items,
   };
 }

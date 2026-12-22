@@ -209,7 +209,7 @@ export async function sendTestMealNotification(): Promise<string> {
       }
       if (permission === "granted") {
         new window.Notification("Pengingat Kaloop", {
-          body: "Saatnya mencatat asupan makan agar streak harian terjaga!",
+          body: "Saatnya mencatat asupan makan agar catatan mingguan tidak terputus!",
         });
         return "Notifikasi uji coba dikirim ke browser Anda.";
       }

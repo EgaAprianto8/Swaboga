@@ -116,5 +116,8 @@ test("date helpers shift and build 7-day windows accurately", () => {
 test("computeBmiSummary categorizes BMI cleanly", () => {
   assert.deepEqual(computeBmiSummary(65, 170), { bmi: 22.5, label: "Normal" });
   assert.deepEqual(computeBmiSummary(50, 170), { bmi: 17.3, label: "Kurus" });
-  assert.deepEqual(computeBmiSummary(80, 170), { bmi: 27.7, label: "Berlebih" });
+  assert.deepEqual(computeBmiSummary(100, 200), { bmi: 25, label: "Normal" });
+  assert.deepEqual(computeBmiSummary(75, 170), { bmi: 26, label: "Berlebih" });
+  assert.deepEqual(computeBmiSummary(108, 200), { bmi: 27, label: "Berlebih" });
+  assert.deepEqual(computeBmiSummary(80, 170), { bmi: 27.7, label: "Obesitas" });
 });

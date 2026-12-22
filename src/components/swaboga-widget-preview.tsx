@@ -763,7 +763,7 @@ export function SwabogaInteractiveWidgetCard({
         >
           {snapshot.calorieState === "empty"
             ? "Ketuk untuk mencatat makanan pertama"
-            : `${snapshot.weeklyStreak} streak · ${snapshot.nextReminderLabel}`}
+            : `${snapshot.weeklyStreak} minggu · ${snapshot.nextReminderLabel}`}
         </ThemedText>
       </View>
 

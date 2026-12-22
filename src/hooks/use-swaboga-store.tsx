@@ -6,11 +6,13 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Platform } from "react-native";
 
 import { getSwabogaRepository, type SwabogaRepository } from "@/db/repository";
+import { useCurrentTime } from "@/hooks/use-current-time";
 import {
   ensureNotificationHandlerConfigured,
   syncDeviceMealReminders,
@@ -31,7 +33,11 @@ import type {
   WeightLog,
 } from "@/types/nutrition";
 import { computeWeeklyConsistencyStreak } from "@/utils/calendar";
-import { getRecentDateKeys, getTodayDateKey } from "@/utils/date";
+import {
+  getRecentDateKeys,
+  getTodayDateKey,
+  toLocalDateKey,
+} from "@/utils/date";
 import { inferDefaultMealType } from "@/utils/my-foods";
 import { summarizeDailyIntake } from "@/utils/nutrition";
 import {
@@ -116,9 +122,13 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   const [repo, setRepo] = useState<SwabogaRepository | null>(null);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>(() =>
-    getTodayDateKey()
-  );
+  const now = useCurrentTime();
+  const todayKey = toLocalDateKey(now);
+  const [selectedDate, setSelectedDateState] = useState<string>(todayKey);
+  // Async work finishes after the user may have moved to another day, so it reads
+  // the date from here instead of the value captured when it started.
+  const selectedDateRef = useRef(selectedDate);
+  const latestLoadRef = useRef(0);
   const [foodLogs, setFoodLogs] = useState<FoodLog[]>([]);
   const [todayFoodLogs, setTodayFoodLogs] = useState<FoodLog[]>([]);
   const [recentFoods, setRecentFoods] = useState<QuickFoodCandidate[]>([]);
@@ -135,9 +145,11 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadData = useCallback(
-    async (repository: SwabogaRepository, dateKey: string) => {
-      const todayKey = getTodayDateKey();
-      const trendKeys = getRecentDateKeys(todayKey, 7);
+    async (repository: SwabogaRepository): Promise<boolean> => {
+      const loadId = ++latestLoadRef.current;
+      const dateKey = selectedDateRef.current;
+      const currentDayKey = getTodayDateKey();
+      const trendKeys = getRecentDateKeys(currentDayKey, 7);
 
       const [
         loadedProfile,
@@ -162,7 +174,12 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       ]);
 
       const resolvedTodayLogs =
-        dateKey === todayKey ? logs : await repository.getFoodLogsByDate(todayKey);
+        dateKey === currentDayKey
+          ? logs
+          : await repository.getFoodLogsByDate(currentDayKey);
+
+      // A newer load has started and will bring fresher data.
+      if (loadId !== latestLoadRef.current) return false;
 
       setProfile(loadedProfile);
       setFoodLogs(logs);
@@ -175,6 +192,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       setLoggedDates(allDates);
       setWeightLogs(weights);
       setReminderSettings(parseReminderSettings(rawReminders));
+      return true;
     },
     []
   );
@@ -185,15 +203,14 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     try {
       const repository = await getSwabogaRepository();
       setRepo(repository);
-      await loadData(repository, selectedDate);
-      setStatus("ready");
+      if (await loadData(repository)) setStatus("ready");
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Gagal membuka database lokal."
       );
       setStatus("error");
     }
-  }, [loadData, selectedDate]);
+  }, [loadData]);
 
   useEffect(() => {
     void initialize();
@@ -205,14 +222,40 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     try {
-      await loadData(repo, selectedDate);
+      if (await loadData(repo)) {
+        setErrorMessage(null);
+        setStatus("ready");
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Gagal memuat data harian."
       );
       setStatus("error");
     }
-  }, [initialize, loadData, repo, selectedDate]);
+  }, [initialize, loadData, repo]);
+
+  const setSelectedDate = useCallback(
+    (dateKey: string) => {
+      if (dateKey === selectedDateRef.current) return;
+      selectedDateRef.current = dateKey;
+      setSelectedDateState(dateKey);
+      void refresh();
+    },
+    [refresh]
+  );
+
+  // At midnight, move on to the new day unless the user is viewing another date.
+  const previousTodayRef = useRef(todayKey);
+  useEffect(() => {
+    const previousToday = previousTodayRef.current;
+    if (previousToday === todayKey) return;
+    previousTodayRef.current = todayKey;
+    if (selectedDateRef.current === previousToday) {
+      setSelectedDate(todayKey);
+    } else {
+      void refresh();
+    }
+  }, [refresh, setSelectedDate, todayKey]);
 
   const getMonthlySummaries = useCallback(
     async (yearMonthPrefix: string) => {
@@ -246,20 +289,20 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       if (weightChanged) {
         await activeRepo.addWeightLog(getTodayDateKey(), input.weightKg);
       }
-      await loadData(activeRepo, selectedDate);
+      await loadData(activeRepo);
       return saved;
     },
-    [loadData, profile, repo, selectedDate]
+    [loadData, profile, repo]
   );
 
   const addFoodLog = useCallback(
     async (input: NewFoodLogInput) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
       const created = await activeRepo.addFoodLog(input);
-      await loadData(activeRepo, selectedDate);
+      await loadData(activeRepo);
       return created;
     },
-    [loadData, repo, selectedDate]
+    [loadData, repo]
   );
 
   const addCustomQuickFood = useCallback(
@@ -309,26 +352,26 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     async (id: number, patch: FoodLogUpdateInput) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
       const updated = await activeRepo.updateFoodLog(id, patch);
-      await loadData(activeRepo, selectedDate);
+      await loadData(activeRepo);
       return updated;
     },
-    [loadData, repo, selectedDate]
+    [loadData, repo]
   );
 
   const deleteFoodLog = useCallback(
     async (id: number) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
       await activeRepo.deleteFoodLog(id);
-      await loadData(activeRepo, selectedDate);
+      await loadData(activeRepo);
     },
-    [loadData, repo, selectedDate]
+    [loadData, repo]
   );
 
   const adjustWater = useCallback(
     async (deltaMl: number) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
       await activeRepo.adjustWaterByDate(selectedDate, deltaMl);
-      await loadData(activeRepo, selectedDate);
+      await loadData(activeRepo);
     },
     [loadData, repo, selectedDate]
   );
@@ -336,7 +379,6 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   const logWeight = useCallback(
     async (weightKg: number) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
-      const todayKey = getTodayDateKey();
       if (profile) {
         await activeRepo.saveProfile({
           name: profile.name,
@@ -349,10 +391,10 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
           goal: profile.goal,
         });
       }
-      await activeRepo.addWeightLog(todayKey, weightKg);
-      await loadData(activeRepo, selectedDate);
+      await activeRepo.addWeightLog(getTodayDateKey(), weightKg);
+      await loadData(activeRepo);
     },
-    [loadData, profile, repo, selectedDate]
+    [loadData, profile, repo]
   );
 
   const getBarcodeProduct = useCallback(
@@ -393,19 +435,23 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     const sub = Notifications.addNotificationResponseReceivedListener(
       (response) => {
         const data = response.notification.request.content.data as
-          | { route?: string }
+          | { route?: string; mealType?: MealType | null }
           | undefined;
+        setSelectedDate(getTodayDateKey());
         if (data?.route === "/add-food") {
-          router.push("/add-food");
+          router.push({
+            pathname: "/add-food",
+            params: data.mealType ? { meal: data.mealType } : {},
+          });
         } else {
-          router.push("/");
+          router.navigate("/");
         }
       }
     );
     return () => {
       sub.remove();
     };
-  }, [router]);
+  }, [router, setSelectedDate]);
 
   const summary = useMemo(
     () => summarizeDailyIntake(profile, foodLogs, waterMl),
@@ -413,11 +459,10 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   );
 
   const weeklyStreak = useMemo(
-    () => computeWeeklyConsistencyStreak(loggedDates, getTodayDateKey()),
-    [loggedDates]
+    () => computeWeeklyConsistencyStreak(loggedDates, todayKey),
+    [loggedDates, todayKey]
   );
 
-  const todayKey = getTodayDateKey();
   const todayTrendPoint = useMemo(
     () => recentTrends.find((item) => item.dateKey === todayKey) ?? null,
     [recentTrends, todayKey]
@@ -428,9 +473,10 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       evaluateTodayReminders(
         reminderSettings,
         todayFoodLogs,
-        todayTrendPoint?.waterMl ?? 0
+        todayTrendPoint?.waterMl ?? 0,
+        now
       ),
-    [reminderSettings, todayFoodLogs, todayTrendPoint]
+    [now, reminderSettings, todayFoodLogs, todayTrendPoint]
   );
 
   const pendingReminderCount = useMemo(
@@ -448,8 +494,9 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
         todayPoint: todayTrendPoint,
         weeklyStreak,
         reminderSettings,
+        now,
       }),
-    [profile, reminderSettings, todayTrendPoint, weeklyStreak]
+    [now, profile, reminderSettings, todayTrendPoint, weeklyStreak]
   );
 
   const syncWidgetNow = useCallback(
@@ -457,8 +504,13 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     [widgetSnapshot]
   );
 
+  // The snapshot is rebuilt every minute, so only push it when its content changes.
+  const lastSyncedWidgetRef = useRef<string | null>(null);
   useEffect(() => {
     if (status !== "ready") return;
+    const content = JSON.stringify(widgetSnapshot);
+    if (content === lastSyncedWidgetRef.current) return;
+    lastSyncedWidgetRef.current = content;
     syncSwabogaWidgetSnapshot(widgetSnapshot);
   }, [status, widgetSnapshot]);
 
@@ -507,6 +559,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       errorMessage,
       profile,
       selectedDate,
+      setSelectedDate,
       foodLogs,
       todayFoodLogs,
       recentFoods,
