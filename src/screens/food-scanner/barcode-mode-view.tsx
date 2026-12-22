@@ -538,29 +538,31 @@ export function BarcodeModeView({
       )}
 
       {/* Center Reticle Overlay (positioned safely clear of top blurred stack & bottom controls) */}
-      <View pointerEvents="none" style={styles.reticleSafeZone}>
-        <View style={[styles.reticleBox, { borderColor: palette.accent }]} />
-        <FrostedSurface style={styles.reticleStatusPill}>
-          {loading ? (
-            <View style={styles.rowCenterSmall}>
-              <ActivityIndicator size="small" color="#86EFAC" />
+      {permission?.granted ? (
+        <View pointerEvents="none" style={styles.reticleSafeZone}>
+          <View style={[styles.reticleBox, { borderColor: palette.accent }]} />
+          <FrostedSurface style={styles.reticleStatusPill}>
+            {loading ? (
+              <View style={styles.rowCenterSmall}>
+                <ActivityIndicator size="small" color="#86EFAC" />
+                <ThemedText
+                  variant="caption"
+                  style={{ color: "#FFFFFF", fontWeight: "600" }}
+                >
+                  Mencari produk...
+                </ThemedText>
+              </View>
+            ) : (
               <ThemedText
                 variant="caption"
                 style={{ color: "#FFFFFF", fontWeight: "600" }}
               >
-                Mencari produk...
+                Arahkan ke barcode kemasan (EAN / UPC)
               </ThemedText>
-            </View>
-          ) : (
-            <ThemedText
-              variant="caption"
-              style={{ color: "#FFFFFF", fontWeight: "600" }}
-            >
-              Arahkan ke barcode kemasan (EAN / UPC)
-            </ThemedText>
-          )}
-        </FrostedSurface>
-      </View>
+            )}
+          </FrostedSurface>
+        </View>
+      ) : null}
 
       {/* Top Floating Blurred Stack: Foto AI/Barcode + MealSlot + Manual Lookup */}
       <View style={styles.floatingTopStack}>
@@ -657,7 +659,7 @@ const styles = StyleSheet.create({
   },
   permissionFallback: {
     padding: spacing.xl,
-    paddingTop: 185,
+    paddingTop: 200,
     paddingBottom: 70,
     alignItems: "center",
     justifyContent: "center",
