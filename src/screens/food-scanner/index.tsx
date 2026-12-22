@@ -190,6 +190,7 @@ export function FoodScannerScreen({
         base64Image: image.base64,
         mimeType: image.mimeType,
         userContext: hint,
+        mealType,
       });
       setAnalysis(result);
       setItems(result.items);
@@ -507,7 +508,7 @@ export function FoodScannerScreen({
                 value={contextHint}
                 onChangeText={setContextHint}
                 maxLength={MAX_PHOTO_CONTEXT_LENGTH}
-                placeholder="Opsional: pakai kuah santan, nasi setengah..."
+                placeholder="Opsional: nasi 200 g, pakai kuah santan..."
                 placeholderTextColor="rgba(203, 213, 225, 0.7)"
                 style={styles.floatingInput}
               />
@@ -702,7 +703,7 @@ export function FoodScannerScreen({
                 value={contextHint}
                 onChangeText={setContextHint}
                 maxLength={MAX_PHOTO_CONTEXT_LENGTH}
-                placeholder="Konteks tambahan: pakai kuah santan..."
+                placeholder="Konteks tambahan: nasi 200 g, pakai santan..."
                 placeholderTextColor={palette.textSubtle}
                 style={[styles.input, inputSurfaceStyle]}
               />
@@ -768,6 +769,9 @@ export function FoodScannerScreen({
                 multiplier={multiplier}
                 onChangeMultiplier={setMultiplier}
                 onUpdateItemField={updateItemField}
+                onUpdateItemWeight={(index, item) =>
+                  replaceItemAt(index, [item])
+                }
                 onRemoveItemAt={removeItemAt}
                 onReplaceItemAt={(index, replacements) =>
                   replaceItemAt(index, replacements)

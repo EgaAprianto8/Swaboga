@@ -10,6 +10,7 @@ import {
   mapFriendlyApiError,
   parseFoodAnalysisOutput,
   replaceAnalyzedItemAt,
+  rescaleAnalyzedItem,
   stripBase64DataPrefix,
   stripPortionWordsForTkpiSearch,
 } from "../services/food-photo-analyzer";
@@ -198,4 +199,31 @@ test("replaceAnalyzedItemAt replaces only targeted slot and preserves neighbors"
   assert.equal(updated[1]?.name, "Telur Balado");
   assert.equal(updated[2]?.name, "Sayur Bayam");
   assert.equal(initial[1]?.name, "Ayam Goreng");
+});
+
+test("rescaleAnalyzedItem scales nutrition to the new weight and restores the original", () => {
+  const rice = {
+    name: "Nasi Putih",
+    portionLabel: "1 centong",
+    estimatedGrams: 150,
+    calories: 195,
+    proteinG: 4,
+    carbsG: 43,
+    fatG: 0.4,
+  };
+
+  assert.deepEqual(rescaleAnalyzedItem(rice, 225), {
+    name: "Nasi Putih",
+    portionLabel: "225 g",
+    estimatedGrams: 225,
+    calories: 293,
+    proteinG: 6,
+    carbsG: 64.5,
+    fatG: 0.6,
+  });
+  assert.deepEqual(rescaleAnalyzedItem(rice, 150), rice);
+  assert.equal(rescaleAnalyzedItem(rice, 99_999).estimatedGrams, 5_000);
+
+  const unknownWeight = { ...rice, estimatedGrams: 0 };
+  assert.equal(rescaleAnalyzedItem(unknownWeight, 200).calories, 195);
 });

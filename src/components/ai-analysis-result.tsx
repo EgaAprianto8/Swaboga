@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -15,9 +15,10 @@ import { MealSlotSelector } from "@/components/meal-slot-selector";
 import { PlatformIcon } from "@/components/platform-icon";
 import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import type {
-  AnalyzedFoodItem,
-  FoodPhotoAnalysisResult,
+import {
+  type AnalyzedFoodItem,
+  type FoodPhotoAnalysisResult,
+  rescaleAnalyzedItem,
 } from "@/services/food-photo-analyzer";
 import { resolveFoodTextToNutrition } from "@/services/food-text-resolver";
 import { radius, spacing } from "@/theme";
@@ -36,6 +37,7 @@ interface AiFoodAnalysisViewProps {
     field: "calories" | "proteinG" | "carbsG" | "fatG",
     raw: string
   ) => void;
+  onUpdateItemWeight: (index: number, item: AnalyzedFoodItem) => void;
   onRemoveItemAt: (index: number) => void;
   onReplaceItemAt?: (
     index: number,
@@ -53,6 +55,7 @@ export function AiFoodAnalysisView({
   multiplier,
   onChangeMultiplier,
   onUpdateItemField,
+  onUpdateItemWeight,
   onRemoveItemAt,
   onReplaceItemAt,
   apiKey,
@@ -134,8 +137,18 @@ export function AiFoodAnalysisView({
     <View style={[styles.card, cardSurfaceStyle]}>
       <View style={styles.topMetaRow}>
         <ThemedText variant="caption" style={styles.metaUpper}>
-          {items.length} ITEM DITEMUKAN — KETUK KALORI ATAU UBAH VIA AI
+          {items.length} ITEM — KETUK KALORI UNTUK UBAH BERAT
         </ThemedText>
+        {analysis.confidence === "low" ? (
+          <ThemedText variant="caption" style={{ color: palette.text }}>
+            Porsi sulit dipastikan dari foto ini. Cek beratnya.
+          </ThemedText>
+        ) : null}
+        {analysis.modelUsed && analysis.notes ? (
+          <ThemedText variant="caption" numberOfLines={3}>
+            {analysis.notes}
+          </ThemedText>
+        ) : null}
         {replaceNotice ? (
           <View
             style={[
@@ -194,7 +207,7 @@ export function AiFoodAnalysisView({
                   {item.name}
                 </ThemedText>
                 <ThemedText variant="caption" numberOfLines={1}>
-                  {item.portionLabel}
+                  {formatPortionWithGrams(item, multiplier)}
                 </ThemedText>
                 <CompactMacroIcons
                   proteinG={item.proteinG * multiplier}
@@ -245,7 +258,7 @@ export function AiFoodAnalysisView({
 
               <View style={styles.itemRight}>
                 <Pressable
-                  accessibilityLabel={`Edit kalori ${item.name}`}
+                  accessibilityLabel={`Edit berat dan gizi ${item.name}`}
                   onPress={() => {
                     triggerSelectionHaptic();
                     setReplacingIndex(null);
@@ -365,6 +378,13 @@ export function AiFoodAnalysisView({
             ) : null}
 
             {isEditing ? (
+              <WeightField
+                item={item}
+                onChange={(next) => onUpdateItemWeight(idx, next)}
+              />
+            ) : null}
+
+            {isEditing ? (
               <View style={styles.editGrid}>
                 <MiniNumberField
                   label="Kkal"
@@ -466,6 +486,73 @@ export function AiFoodAnalysisView({
           />
         ) : null}
       </View>
+    </View>
+  );
+}
+
+/** Adds the estimated weight to labels such as "1 centong" that lack one. */
+function formatPortionWithGrams(
+  item: AnalyzedFoodItem,
+  multiplier: number
+): string {
+  const prefix = multiplier === 1 ? "" : `${multiplier}x `;
+  if (
+    item.estimatedGrams <= 0 ||
+    /\d\s*(?:g|gr|gram|ml)\b/i.test(item.portionLabel)
+  ) {
+    return `${prefix}${item.portionLabel}`;
+  }
+  return `${prefix}${item.portionLabel} (${item.estimatedGrams} g)`;
+}
+
+/** Edits an item's weight and rescales its calories and macros to match. */
+function WeightField({
+  item,
+  onChange,
+}: {
+  item: AnalyzedFoodItem;
+  onChange: (next: AnalyzedFoodItem) => void;
+}) {
+  const { palette } = useAppTheme();
+  const [draft, setDraft] = useState(String(item.estimatedGrams));
+  const baseRef = useRef(item);
+  const lastEmittedRef = useRef<AnalyzedFoodItem | null>(null);
+
+  const handleChange = (text: string) => {
+    setDraft(text);
+    const grams = Number(text.replace(",", "."));
+    if (!Number.isFinite(grams) || grams < 1) {
+      return;
+    }
+    // A manual calorie or macro edit creates a new item, which becomes the base.
+    if (item !== lastEmittedRef.current) {
+      baseRef.current = item;
+    }
+    const next = rescaleAnalyzedItem(baseRef.current, grams);
+    lastEmittedRef.current = next;
+    onChange(next);
+  };
+
+  return (
+    <View style={styles.weightRow}>
+      <ThemedText variant="caption">Berat (g)</ThemedText>
+      <TextInput
+        accessibilityLabel={`Berat ${item.name} dalam gram`}
+        value={draft}
+        onChangeText={handleChange}
+        onBlur={() => setDraft(String(item.estimatedGrams))}
+        keyboardType="decimal-pad"
+        selectTextOnFocus
+        style={[
+          styles.miniInput,
+          styles.weightInput,
+          {
+            backgroundColor: palette.surfaceElevated,
+            borderColor: palette.border,
+            color: palette.text,
+          },
+        ]}
+      />
     </View>
   );
 }
@@ -596,6 +683,15 @@ const styles = StyleSheet.create({
   },
   removeBtn: {
     padding: 4,
+  },
+  weightRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingTop: 2,
+  },
+  weightInput: {
+    minWidth: 84,
   },
   editGrid: {
     flexDirection: "row",

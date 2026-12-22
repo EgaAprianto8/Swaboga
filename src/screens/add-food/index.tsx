@@ -568,6 +568,9 @@ export function AddFoodScreen({
                   multiplier={portionMultiplier}
                   onChangeMultiplier={setPortionMultiplier}
                   onUpdateItemField={updateParsedItemField}
+                  onUpdateItemWeight={(index, item) =>
+                    replaceParsedItemAt(index, [item])
+                  }
                   onRemoveItemAt={removeParsedItemAt}
                   onReplaceItemAt={(index, replacements) =>
                     replaceParsedItemAt(index, replacements)
