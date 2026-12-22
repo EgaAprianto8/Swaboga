@@ -11,6 +11,11 @@ import { SwabogaProvider } from "@/hooks/use-swaboga-store";
 import { AppThemeProvider, useAppTheme } from "@/hooks/use-theme-mode";
 import { ToastProvider } from "@/hooks/use-toast";
 
+// Keeps Beranda under screens opened from a deep link, so Back returns there.
+export const unstable_settings = {
+  anchor: "(tabs)",
+};
+
 function RootNavigator() {
   const { isDark, palette } = useAppTheme();
 
