@@ -1,0 +1,82 @@
+name: Release APK
+
+# Push a tag such as v1.2.0 to build that commit and publish its APK.
+# The tag must match "version" in app.json. Tags on commits that are not
+# in main yet are published as pre-releases.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.ref_name }}
+      # Android only updates an installed app when this certificate matches.
+      CERT_SHA256: fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag matches the app version
+        run: |
+          version=$(jq -r .expo.version app.json)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match version $version in app.json"
+            exit 1
+          fi
+          echo "APK=kaloop-$version.apk" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: npm ci
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+
+      - name: Build
+        working-directory: android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Check the signing certificate
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          certs=$("$apksigner" verify --print-certs "$APK")
+          echo "$certs"
+          if ! grep -q "SHA-256 digest: $CERT_SHA256" <<< "$certs"; then
+            echo "::error::Signed with a different key, this APK cannot update the installed app"
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            exit 0
+          fi
+          # Checkout drops the tag message, which holds the release notes.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          flags=()
+          git merge-base --is-ancestor HEAD origin/main || flags+=(--prerelease)
+          gh release create "$TAG" "$APK" --verify-tag --title "Kaloop ${TAG#v}" --notes-from-tag "${flags[@]}"
