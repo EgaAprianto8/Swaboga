@@ -17,6 +17,7 @@ import {
   type SyncReminderResult,
 } from "@/services/meal-reminders";
 import type {
+  BarcodeProduct,
   DailySummary,
   DailyTrendPoint,
   FoodLog,
@@ -96,6 +97,8 @@ interface SwabogaContextValue {
   ) => Promise<FoodLog | null>;
   deleteFoodLog: (id: number) => Promise<void>;
   adjustWater: (deltaMl: number) => Promise<void>;
+  getBarcodeProduct: (barcode: string) => Promise<BarcodeProduct | null>;
+  saveBarcodeProduct: (product: BarcodeProduct) => Promise<void>;
   logWeight: (weightKg: number) => Promise<void>;
   updateReminderSettings: (
     next: ReminderSettings,
@@ -352,6 +355,22 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     [loadData, profile, repo, selectedDate]
   );
 
+  const getBarcodeProduct = useCallback(
+    async (barcode: string) => {
+      const activeRepo = repo ?? (await getSwabogaRepository());
+      return activeRepo.getBarcodeProduct(barcode);
+    },
+    [repo]
+  );
+
+  const saveBarcodeProduct = useCallback(
+    async (product: BarcodeProduct) => {
+      const activeRepo = repo ?? (await getSwabogaRepository());
+      await activeRepo.saveBarcodeProduct(product);
+    },
+    [repo]
+  );
+
   const updateReminderSettings = useCallback(
     async (
       next: ReminderSettings,
@@ -477,6 +496,8 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       updateFoodLog,
       deleteFoodLog,
       adjustWater,
+      getBarcodeProduct,
+      saveBarcodeProduct,
       logWeight,
       updateReminderSettings,
       syncWidgetNow,
@@ -513,6 +534,8 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       updateFoodLog,
       deleteFoodLog,
       adjustWater,
+      getBarcodeProduct,
+      saveBarcodeProduct,
       logWeight,
       updateReminderSettings,
       syncWidgetNow,

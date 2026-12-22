@@ -17,6 +17,8 @@ import {
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,6 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/button";
 import { CompactMacroIcons } from "@/components/food-visuals";
+import { BarcodeProductForm } from "@/components/barcode-product-form";
 import { FrostedSurface } from "@/components/frosted-surface";
 import { PlatformIcon } from "@/components/platform-icon";
 import { ThemedText } from "@/components/themed-text";
@@ -34,11 +37,12 @@ import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
 import {
-  type BarcodeProduct,
   fetchProductByBarcode,
+  isValidBarcode,
+  normalizeBarcode,
 } from "@/services/open-food-facts";
 import { radius, spacing } from "@/theme";
-import type { MealType } from "@/types/nutrition";
+import type { BarcodeProduct, MealType } from "@/types/nutrition";
 import {
   triggerSelectionHaptic,
   triggerSuccessHaptic,
@@ -73,7 +77,8 @@ export function BarcodeModeView({
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
-  const { selectedDate, addFoodLog } = useSwaboga();
+  const { selectedDate, addFoodLog, getBarcodeProduct, saveBarcodeProduct } =
+    useSwaboga();
 
   const [permission, requestPermission] = useCameraPermissions();
   const didAutoAskRef = useRef(false);
@@ -86,6 +91,8 @@ export function BarcodeModeView({
   const [saving, setSaving] = useState(false);
   const [foundProduct, setFoundProduct] = useState<BarcodeProduct | null>(null);
   const [notFoundCode, setNotFoundCode] = useState<string | null>(null);
+  const [missingName, setMissingName] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [multiplier, setMultiplier] = useState<number>(1);
 
@@ -110,6 +117,21 @@ export function BarcodeModeView({
     setErrorMessage(null);
     setNotFoundCode(null);
     setFoundProduct(null);
+    setMissingName(null);
+    setFormOpen(false);
+
+    const barcode = normalizeBarcode(code);
+    if (isValidBarcode(barcode)) {
+      // A failed local read must not block the online lookup.
+      const saved = await getBarcodeProduct(barcode).catch(() => null);
+      if (saved) {
+        setLoading(false);
+        setFoundProduct(saved);
+        setMultiplier(1);
+        triggerSuccessHaptic();
+        return;
+      }
+    }
 
     const res = await fetchProductByBarcode(code);
     setLoading(false);
@@ -121,14 +143,15 @@ export function BarcodeModeView({
       return;
     }
 
-    if (res.status === "not_found") {
+    if (res.status === "not_found" || res.status === "missing_nutrition") {
       setNotFoundCode(res.barcode);
+      setMissingName(res.status === "missing_nutrition" ? res.name : null);
       return;
     }
 
     setErrorMessage(res.message);
     setScanLocked(false);
-  }, []);
+  }, [getBarcodeProduct]);
 
   const handleBarcodeScanned = useCallback(
     (result: BarcodeScanningResult) => {
@@ -201,7 +224,29 @@ export function BarcodeModeView({
     setFoundProduct(null);
     setNotFoundCode(null);
     setErrorMessage(null);
+    setMissingName(null);
+    setFormOpen(false);
     setScanLocked(false);
+  };
+
+  const handleSaveForm = async (product: BarcodeProduct) => {
+    setSaving(true);
+    try {
+      await saveBarcodeProduct(product);
+      setFoundProduct(product);
+      setNotFoundCode(null);
+      setMissingName(null);
+      setFormOpen(false);
+      setMultiplier(1);
+      triggerSuccessHaptic();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal menyimpan produk.",
+        "error"
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveProduct = async () => {
@@ -267,8 +312,13 @@ export function BarcodeModeView({
       ? Math.round(foundProduct.fatG * multiplier * 10) / 10
       : 0;
 
+    const formBarcode = foundProduct?.barcode ?? notFoundCode;
+
     return (
-      <View style={styles.flexOne}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.flexOne}
+      >
         {topHud ? <View style={styles.resultHudWrap}>{topHud}</View> : null}
         <ScrollView
           style={styles.flexOne}
@@ -300,12 +350,25 @@ export function BarcodeModeView({
           </View>
         ) : null}
 
-        {notFoundCode ? (
+        {formOpen && formBarcode ? (
+          <BarcodeProductForm
+            barcode={formBarcode}
+            product={foundProduct}
+            initialName={missingName}
+            saving={saving}
+            onCancel={() => setFormOpen(false)}
+            onSubmit={(product) => void handleSaveForm(product)}
+          />
+        ) : null}
+
+        {notFoundCode && !formOpen ? (
           <View style={[styles.card, cardSurfaceStyle]}>
-            <ThemedText variant="headline">Produk Belum Terdaftar</ThemedText>
+            <ThemedText variant="headline">
+              {missingName ?? "Data Gizi Belum Ada"}
+            </ThemedText>
             <ThemedText variant="caption">
-              Barcode {notFoundCode} belum ada di Open Food Facts. Anda dapat
-              mencatatnya secara manual.
+              Data gizi barcode {notFoundCode} belum tersedia. Isi sekali dari
+              label kemasan.
             </ThemedText>
             <View style={styles.actionRow}>
               <Button
@@ -315,21 +378,16 @@ export function BarcodeModeView({
                 onPress={handleResetScan}
               />
               <Button
-                title="Catat Manual"
+                title="Isi Data Gizi"
                 size="sm"
                 style={styles.flexOne}
-                onPress={() =>
-                  router.push({
-                    pathname: "/add-food",
-                    params: { meal: mealType, tab: "manual" },
-                  })
-                }
+                onPress={() => setFormOpen(true)}
               />
             </View>
           </View>
         ) : null}
 
-        {foundProduct ? (
+        {foundProduct && !formOpen ? (
           <View style={[styles.card, cardSurfaceStyle]}>
             <View style={styles.productHeader}>
               <View style={styles.flexOne}>
@@ -358,6 +416,18 @@ export function BarcodeModeView({
               proteinG={scaledProtein}
               carbsG={scaledCarbs}
               fatG={scaledFat}
+            />
+
+            <Button
+              title={
+                foundProduct.macrosComplete
+                  ? "Ubah Data Gizi"
+                  : "Lengkapi Data Makro"
+              }
+              variant="ghost"
+              size="sm"
+              disabled={saving}
+              onPress={() => setFormOpen(true)}
             />
 
             <View style={styles.chipRow}>
@@ -414,7 +484,7 @@ export function BarcodeModeView({
           </View>
         ) : null}
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
