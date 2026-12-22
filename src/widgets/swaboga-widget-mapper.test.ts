@@ -42,6 +42,7 @@ test("buildSwabogaWidgetSnapshot computes day phase, calorie state, and dual bar
     now: new Date("2026-12-01T12:00:00"),
   });
 
+  assert.equal(snapshot.dateKey, "2026-12-01");
   assert.equal(snapshot.profileName, "Ega");
   assert.equal(snapshot.caloriesConsumed, 1500);
   assert.equal(snapshot.remainingCalories, 500);

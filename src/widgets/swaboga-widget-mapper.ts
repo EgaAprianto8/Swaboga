@@ -4,6 +4,7 @@ import type {
   UserProfile,
 } from "../types/nutrition";
 import { ON_TARGET_MIN_RATIO } from "../utils/calendar";
+import { toLocalDateKey } from "../utils/date";
 import { inferNextReminderLabel } from "../utils/reminders";
 import {
   DEFAULT_WIDGET_SNAPSHOT,
@@ -61,6 +62,7 @@ export function buildSwabogaWidgetSnapshot(params: {
     targetWaterMl > 0 ? Math.max(0, Math.min(1, waterMl / targetWaterMl)) : 0;
 
   return {
+    dateKey: toLocalDateKey(now ?? new Date()),
     profileName: profile?.name ?? DEFAULT_WIDGET_SNAPSHOT.profileName,
     caloriesConsumed,
     targetCalories,

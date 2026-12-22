@@ -33,8 +33,36 @@ import {
  * translucent bottom deck, flame/drop/macro icons, translucent tracks, and `Catat +`.
  * All helpers stay inline inside `"widget"` for standalone Hermes serialization.
  */
-const SwabogaAndroidWidgetLayout = (props: SwabogaWidgetSnapshot) => {
+const SwabogaAndroidWidgetLayout = (snapshot: SwabogaWidgetSnapshot) => {
   "widget";
+  // Android also redraws this while the app is closed, so the day and the sky
+  // come from the clock and numbers saved on an earlier day reset to zero.
+  const now = new Date();
+  const hour = now.getHours();
+  const todayKey = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+  const props: SwabogaWidgetSnapshot = {
+    ...snapshot,
+    dayPhase:
+      hour >= 5 && hour < 11 ? "pagi" : hour >= 11 && hour < 18 ? "siang" : "malam",
+    ...(snapshot.dateKey === todayKey
+      ? {}
+      : {
+          caloriesConsumed: 0,
+          remainingCalories: snapshot.targetCalories,
+          excessCalories: 0,
+          caloriesProgress: 0,
+          calorieState: "empty",
+          proteinG: 0,
+          carbsG: 0,
+          fatG: 0,
+          waterMl: 0,
+          waterProgress: 0,
+        }),
+  };
   const fallbackBg =
     props.dayPhase === "pagi"
       ? "#0284C7"
