@@ -432,22 +432,32 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (Platform.OS === "web") return;
     ensureNotificationHandlerConfigured();
+    const openFromReminder = (response: Notifications.NotificationResponse) => {
+      const data = response.notification.request.content.data as
+        | { route?: string; mealType?: MealType | null }
+        | undefined;
+      setSelectedDate(getTodayDateKey());
+      if (data?.route === "/add-food") {
+        router.push({
+          pathname: "/add-food",
+          params: data.mealType ? { meal: data.mealType } : {},
+        });
+      } else {
+        router.navigate("/");
+      }
+    };
     const sub = Notifications.addNotificationResponseReceivedListener(
       (response) => {
-        const data = response.notification.request.content.data as
-          | { route?: string; mealType?: MealType | null }
-          | undefined;
-        setSelectedDate(getTodayDateKey());
-        if (data?.route === "/add-food") {
-          router.push({
-            pathname: "/add-food",
-            params: data.mealType ? { meal: data.mealType } : {},
-          });
-        } else {
-          router.navigate("/");
-        }
+        Notifications.clearLastNotificationResponse();
+        openFromReminder(response);
       }
     );
+    // A tap that started the app happened before the listener existed.
+    const launchResponse = Notifications.getLastNotificationResponse();
+    if (launchResponse) {
+      Notifications.clearLastNotificationResponse();
+      openFromReminder(launchResponse);
+    }
     return () => {
       sub.remove();
     };
