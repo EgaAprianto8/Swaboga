@@ -247,7 +247,7 @@ export function ProfileScreen() {
                 {
                   key: "streak",
                   title: "Konsistensi",
-                  value: `${weeklyStreak} streak`,
+                  value: `${weeklyStreak} minggu`,
                   sub: `${loggedDates.length} hari`,
                   color: palette.streak,
                   sf: "flame.fill" as const,

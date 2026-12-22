@@ -112,6 +112,10 @@ export function computeWeeklyConsistencyStreak(
   return streak;
 }
 
+/** Share of the calorie target that counts as "sesuai target" on every screen. */
+export const ON_TARGET_MIN_RATIO = 0.85;
+export const ON_TARGET_MAX_RATIO = 1.1;
+
 export function classifyCalendarDay(
   totalCalories: number,
   targetCalories: number
@@ -120,11 +124,11 @@ export function classifyCalendarDay(
     return "empty";
   }
   const safeTarget = targetCalories > 0 ? targetCalories : 2000;
-  if (totalCalories >= safeTarget * 0.75 && totalCalories <= safeTarget * 1.15) {
-    return "on_target";
-  }
-  if (totalCalories > safeTarget * 1.15) {
+  if (totalCalories > safeTarget * ON_TARGET_MAX_RATIO) {
     return "over";
+  }
+  if (totalCalories >= safeTarget * ON_TARGET_MIN_RATIO) {
+    return "on_target";
   }
   return "logged";
 }

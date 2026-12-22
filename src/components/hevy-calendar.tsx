@@ -85,7 +85,7 @@ export function HevyCalendar({
               variant="headline"
               style={[styles.tabularNum, { color: palette.streak }]}
             >
-              {weeklyStreak} streak
+              {weeklyStreak} minggu
             </ThemedText>
           </View>
           <ThemedText variant="caption">Konsistensi</ThemedText>

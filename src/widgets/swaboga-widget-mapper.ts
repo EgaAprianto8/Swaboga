@@ -3,6 +3,7 @@ import type {
   ReminderSettings,
   UserProfile,
 } from "../types/nutrition";
+import { ON_TARGET_MIN_RATIO } from "../utils/calendar";
 import { inferNextReminderLabel } from "../utils/reminders";
 import {
   DEFAULT_WIDGET_SNAPSHOT,
@@ -24,7 +25,7 @@ export function inferWidgetCalorieState(
 ): WidgetCalorieState {
   if (caloriesConsumed <= 0) return "empty";
   if (caloriesConsumed > targetCalories) return "over";
-  if (caloriesConsumed >= targetCalories * 0.85) return "on_target";
+  if (caloriesConsumed >= targetCalories * ON_TARGET_MIN_RATIO) return "on_target";
   return "under";
 }
 

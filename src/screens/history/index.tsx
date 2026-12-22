@@ -14,7 +14,11 @@ import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { radius, spacing } from "@/theme";
 import type { DailyTrendPoint, FoodLog } from "@/types/nutrition";
-import { getYearMonthPrefix, shiftMonth } from "@/utils/calendar";
+import {
+  classifyCalendarDay,
+  getYearMonthPrefix,
+  shiftMonth,
+} from "@/utils/calendar";
 import {
   formatDisplayDate,
   parseDateKey,
@@ -477,7 +481,7 @@ export function HistoryScreen() {
 
             <ThemedText variant="caption" style={styles.tabularNum}>
               {loggedDaysCount > 0 && inspectedBucket
-                ? `${onTargetDaysCount}/${loggedDaysCount} hari tepat target · ${inspectedBucket.label}: ${inspectedBucket.avgCalories} kkal/hari`
+                ? `${onTargetDaysCount}/${loggedDaysCount} hari sesuai target · ${inspectedBucket.label}: ${inspectedBucket.avgCalories} kkal/hari`
                 : `Garis target: ${profile.dailyCalories} kkal`}
             </ThemedText>
           </View>
@@ -506,7 +510,11 @@ export function HistoryScreen() {
                       )
                     )
                   : 4;
-              const isOver = bucket.avgCalories > profile.dailyCalories;
+              const isOver =
+                classifyCalendarDay(
+                  bucket.avgCalories,
+                  profile.dailyCalories
+                ) === "over";
               const isSelected = inspectedBucket?.key === bucket.key;
               const barColor =
                 bucket.avgCalories === 0
