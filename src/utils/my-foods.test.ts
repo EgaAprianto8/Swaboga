@@ -6,7 +6,6 @@ import {
   computeMyFoods,
   inferDefaultMealType,
   parseMealParamOrDefault,
-  stepMealType,
 } from "./my-foods";
 
 function makeLog(
@@ -76,13 +75,4 @@ test("parseMealParamOrDefault uses dynamic local time unless explicit param is p
     parseMealParamOrDefault(undefined, new Date(2026, 11, 1, 19, 30)),
     "dinner"
   );
-});
-
-test("stepMealType cycles cleanly forward and backward across all 4 slots", () => {
-  assert.equal(stepMealType("breakfast", 1), "lunch");
-  assert.equal(stepMealType("lunch", 1), "dinner");
-  assert.equal(stepMealType("dinner", 1), "snack");
-  assert.equal(stepMealType("snack", 1), "breakfast");
-  assert.equal(stepMealType("breakfast", -1), "snack");
-  assert.equal(stepMealType("snack", -1), "dinner");
 });

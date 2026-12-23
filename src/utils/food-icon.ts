@@ -62,3 +62,59 @@ export function inferFoodVisualKind(foodName: string): FoodVisualKind {
   }
   return "meal";
 }
+
+export type FoodArtName =
+  | "ayam"
+  | "bayam"
+  | "biskuit"
+  | "daging"
+  | "gado"
+  | "ikan"
+  | "jeruk"
+  | "kuah"
+  | "mie"
+  | "nasi"
+  | "piring-kecil"
+  | "pisang"
+  | "roti"
+  | "susu"
+  | "tahu"
+  | "teh"
+  | "telur"
+  | "telur-rebus"
+  | "tempe";
+
+const ART_BY_KIND: Record<FoodVisualKind, FoodArtName> = {
+  egg: "telur",
+  dairy: "susu",
+  rice: "nasi",
+  noodle: "mie",
+  bread: "roti",
+  poultry: "ayam",
+  meat: "daging",
+  fish: "ikan",
+  soy: "tempe",
+  veggie: "bayam",
+  fruit: "jeruk",
+  coffee_tea: "teh",
+  snack: "biskuit",
+  meal: "piring-kecil",
+};
+
+/** Dishes whose drawing differs from the general one for their kind. */
+const ART_BY_DISH: readonly [RegExp, FoodArtName][] = [
+  [/\bnasi (ayam|goreng|uduk|kuning|padang|campur|liwet|telur|ikan)\b/, "piring-kecil"],
+  [/\b(gado|karedok|pecel|ketoprak|lotek)\b/, "gado"],
+  [/\b(bakso|soto|rawon|coto|sop|sup|gulai)\b/, "kuah"],
+  [/\bpisang\b/, "pisang"],
+  [/\b(tahu|tofu)\b/, "tahu"],
+  [/\b(biskuit|cookies|wafer)\b/, "biskuit"],
+  [/\btelur (ayam )?(rebus|asin|puyuh)\b/, "telur-rebus"],
+];
+
+/** Picks the drawing that stands for a logged food. */
+export function inferFoodArt(foodName: string): FoodArtName {
+  const lower = foodName.toLowerCase();
+  const dish = ART_BY_DISH.find(([pattern]) => pattern.test(lower));
+  return dish ? dish[1] : ART_BY_KIND[inferFoodVisualKind(foodName)];
+}

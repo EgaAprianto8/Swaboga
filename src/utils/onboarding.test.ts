@@ -2,17 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  ONBOARDING_STEPS,
   suggestTargetWeightKg,
   validateOnboardingStep,
 } from "./onboarding";
-
-test("ONBOARDING_STEPS follows gender -> body -> activity -> goal -> target -> reveal sequence", () => {
-  assert.deepEqual(
-    ONBOARDING_STEPS.map((s) => s.id),
-    ["gender", "body", "activity", "goal", "target", "reveal"]
-  );
-});
 
 test("suggestTargetWeightKg computes sensible goal-aware defaults", () => {
   assert.equal(suggestTargetWeightKg(70, "lose"), 67);

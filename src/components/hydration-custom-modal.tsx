@@ -1,578 +1,247 @@
-import { useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
-import { PlatformIcon } from "@/components/platform-icon";
-import { ProgressBar } from "@/components/progress-bar";
+import { Button } from "@/components/button";
+import {
+  ErrorNote,
+  IconButton,
+  LabeledControl,
+  Segmented,
+} from "@/components/controls";
+import { Sheet } from "@/components/sheet";
+import { ThemedInput } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import { radius, spacing } from "@/theme";
+import { radius } from "@/theme";
 import { triggerSelectionHaptic } from "@/utils/haptics";
+import { formatNumber } from "@/utils/number";
 
 type HydrationInputMode = "add" | "set";
 
-const CONTAINER_PRESETS = [
-  { label: "Gelas", ml: 250 },
-  { label: "Botol Kecil", ml: 330 },
-  { label: "Botol Sedang", ml: 600 },
-  { label: "Botol Besar", ml: 1500 },
+const GLASS = "M1 2H19L16.5 38H3.5Z";
+const BOTTLE =
+  "M7 0H13V8C18 11 19 14 19 19V36C19 39 17 40 15 40H5C3 40 1 39 1 36V19C1 14 2 11 7 8Z";
+const CONTAINERS = [
+  { label: "Gelas", ml: 250, path: GLASS, width: 24, height: 34 },
+  { label: "Botol kecil", ml: 330, path: BOTTLE, width: 20, height: 44 },
+  { label: "Sedang", ml: 600, path: BOTTLE, width: 24, height: 54 },
+  { label: "Besar", ml: 1500, path: BOTTLE, width: 30, height: 64 },
 ] as const;
-
-const MULTIPLIERS = [1, 2, 3] as const;
+const COUNTS = [1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }));
+const MAX_ML = 15000;
+const STEP_ML = 50;
 
 interface HydrationCustomModalProps {
   visible: boolean;
   currentMl: number;
   targetMl: number;
   onClose: () => void;
-  onApplyDelta: (deltaMl: number, mode: HydrationInputMode, amountMl: number) => void;
+  onApplyDelta: (deltaMl: number) => void;
 }
 
-/**
- * Compact modal for recording exact custom water volumes (e.g., 600 ml bottles x2 = 1200 ml)
- * either by adding to today's intake or setting an exact daily total.
- */
-export function HydrationCustomModal({
-  visible,
+/** Adds an exact volume to the day's water, or sets the day's total. */
+export function HydrationCustomModal(props: HydrationCustomModalProps) {
+  return (
+    <Sheet visible={props.visible} title="Air minum" onClose={props.onClose}>
+      {props.visible ? <HydrationForm {...props} /> : null}
+    </Sheet>
+  );
+}
+
+function HydrationForm({
   currentMl,
   targetMl,
-  onClose,
   onApplyDelta,
 }: HydrationCustomModalProps) {
-  const { isDark, palette } = useAppTheme();
-
+  const { palette } = useAppTheme();
   const [mode, setMode] = useState<HydrationInputMode>("add");
-  const [basePresetMl, setBasePresetMl] = useState<number>(600);
-  const [multiplier, setMultiplier] = useState<number>(1);
-  const [amountText, setAmountText] = useState<string>("600");
+  const [containerMl, setContainerMl] = useState<number>(600);
+  const [count, setCount] = useState(1);
+  const [amountText, setAmountText] = useState("600");
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!visible) return;
-    setMode("add");
-    setBasePresetMl(600);
-    setMultiplier(1);
-    setAmountText("600");
+  const amount = Number(amountText || "0");
+  const setAmount = (ml: number) => {
     setErrorText(null);
-  }, [visible, currentMl]);
-
-  if (!visible) {
-    return null;
-  }
-
-  const parsedMl = Math.round(Number(amountText.replace(/[^\d]/g, "")));
-  const validAmount = Number.isFinite(parsedMl) && parsedMl >= 0 && parsedMl <= 15000;
-  const previewTotalMl = !validAmount
-    ? currentMl
-    : mode === "add"
-      ? currentMl + parsedMl
-      : parsedMl;
-  const previewPct = Math.round((previewTotalMl / Math.max(1, targetMl)) * 100);
-
-  const selectContainer = (ml: number, nextMultiplier = multiplier) => {
-    triggerSelectionHaptic();
-    setBasePresetMl(ml);
-    setMultiplier(nextMultiplier);
-    setAmountText(String(ml * nextMultiplier));
-    setErrorText(null);
+    setAmountText(String(Math.min(MAX_ML, Math.max(0, ml))));
   };
-
-  const selectMultiplier = (factor: number) => {
-    triggerSelectionHaptic();
-    setMultiplier(factor);
-    setAmountText(String(basePresetMl * factor));
-    setErrorText(null);
-  };
+  const matchesContainer = amount === containerMl * count;
 
   const handleSubmit = () => {
-    const clean = amountText.replace(/[^\d]/g, "").trim();
-    if (!clean) {
-      setErrorText("Masukkan jumlah air dalam ml terlebih dahulu.");
+    if (amountText === "" || amount > MAX_ML) {
+      setErrorText("Isi jumlah air antara 0 dan 15.000 ml.");
       return;
     }
-    const numeric = Math.round(Number(clean));
-    if (!Number.isFinite(numeric) || numeric < 0 || numeric > 15000) {
-      setErrorText("Masukkan nilai air antara 0 hingga 15.000 ml.");
+    if (mode === "add" && amount === 0) {
+      setErrorText("Tambahan air minimal 1 ml.");
       return;
     }
-    if (mode === "add" && numeric === 0) {
-      setErrorText("Jumlah tambahan air minimal 1 ml.");
-      return;
-    }
-
-    const deltaMl = mode === "add" ? numeric : numeric - currentMl;
-    onApplyDelta(deltaMl, mode, numeric);
+    onApplyDelta(mode === "add" ? amount : amount - currentMl);
   };
 
-  const webBackdropBlur =
-    Platform.OS === "web"
-      ? ({
-          backdropFilter: "blur(6px)",
-          WebkitBackdropFilter: "blur(6px)",
-        } as unknown as Record<string, string>)
-      : undefined;
-
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.overlayRoot}
-      >
-        <Pressable
-          accessibilityLabel="Tutup input hidrasi"
-          onPress={onClose}
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              backgroundColor: isDark
-                ? "rgba(5, 7, 10, 0.76)"
-                : "rgba(17, 24, 39, 0.46)",
-            },
-            webBackdropBlur,
-          ]}
+    <>
+      <ThemedText variant="subhead" style={styles.today}>
+        Hari ini {formatNumber(currentMl)} ml dari {formatNumber(targetMl)} ml
+      </ThemedText>
+      <Segmented
+        options={[
+          { value: "add", label: "Tambah" },
+          { value: "set", label: "Atur total" },
+        ]}
+        value={mode}
+        onChange={(next: HydrationInputMode) => {
+          setMode(next);
+          setAmount(next === "set" ? currentMl : containerMl * count);
+        }}
+      />
+      <View style={[styles.amount, { backgroundColor: palette.waterCard }]}>
+        <IconButton
+          icon="minus"
+          label={`Kurangi ${STEP_ML} ml`}
+          size={52}
+          iconSize={24}
+          disabled={amount <= 0}
+          onPress={() => setAmount(amount - STEP_ML)}
         />
-
-        <View
-          accessibilityViewIsModal
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.headerRow}>
-            <View
-              style={[
-                styles.dropBadge,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <PlatformIcon
-                sf="drop.fill"
-                material="water-drop"
-                size={18}
-                color={palette.water}
-              />
-            </View>
-            <View style={styles.flexOne}>
-              <ThemedText variant="headline">Catat Hidrasi Kustom</ThemedText>
-              <ThemedText variant="caption" style={styles.tabularNum}>
-                {previewTotalMl} / {targetMl} ml ({previewPct}% target)
-              </ThemedText>
-            </View>
-            <Pressable
-              accessibilityLabel="Tutup"
-              hitSlop={8}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeBtn,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.border,
-                },
-                pressed && styles.pressed,
-              ]}
-            >
-              <PlatformIcon
-                sf="xmark"
-                material="close"
-                size={16}
-                color={palette.textMuted}
-              />
-            </Pressable>
-          </View>
-
-          <ProgressBar
-            value={previewTotalMl}
-            max={targetMl}
-            color={palette.water}
-            height={6}
+        <View style={styles.amountValue}>
+          <ThemedInput
+            accessibilityLabel="Jumlah air dalam ml"
+            keyboardType="number-pad"
+            maxLength={5}
+            selectTextOnFocus
+            value={amountText}
+            onChangeText={(text) => {
+              setErrorText(null);
+              setAmountText(text.replace(/\D/g, "").replace(/^0+(?=\d)/, ""));
+            }}
+            onSubmitEditing={handleSubmit}
+            style={[
+              styles.amountInput,
+              { width: Math.max(1, amountText.length) * 27 + 6 },
+            ]}
           />
-
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.body}
-          >
-            <View
-              style={[
-                styles.modeBar,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              {(
-                [
-                  { key: "add", label: "Tambah (+ ml)" },
-                  { key: "set", label: "Atur Total (= ml)" },
-                ] as const
-              ).map((tab) => {
-                const active = mode === tab.key;
-                return (
-                  <Pressable
-                    key={tab.key}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      setMode(tab.key);
-                      setAmountText(
-                        tab.key === "set"
-                          ? String(currentMl)
-                          : String(basePresetMl * multiplier)
-                      );
-                      setErrorText(null);
-                    }}
-                    style={[
-                      styles.modePill,
-                      active && { backgroundColor: palette.water },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="caption"
-                      style={{
-                        color: active ? "#06131D" : palette.textMuted,
-                        fontWeight: active ? "700" : "600",
-                      }}
-                    >
-                      {tab.label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.field}>
-              <ThemedText variant="caption">
-                {mode === "add"
-                  ? "Jumlah yang diminum (ml)"
-                  : "Total hidrasi (ml)"}
-              </ThemedText>
-              <View
-                style={[
-                  styles.inputWrap,
-                  {
-                    backgroundColor: palette.surfaceElevated,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
-                <TextInput
-                  value={amountText}
-                  onChangeText={(txt) => {
-                    setAmountText(txt.replace(/[^\d]/g, ""));
-                    setErrorText(null);
-                  }}
-                  keyboardType="number-pad"
-                  placeholder="Misal: 1200"
-                  placeholderTextColor={palette.textSubtle}
-                  returnKeyType="done"
-                  onSubmitEditing={handleSubmit}
-                  style={[
-                    styles.textInput,
-                    styles.tabularNum,
-                    { color: palette.text },
-                  ]}
-                />
-                <ThemedText variant="subhead" style={{ fontWeight: "700" }}>
-                  ml
-                </ThemedText>
-              </View>
-            </View>
-
-            <View style={styles.presetBlock}>
-              <ThemedText variant="caption">Pilih ukuran wadah:</ThemedText>
-              <View style={styles.presetGrid}>
-                {CONTAINER_PRESETS.map((preset) => {
-                  const selected =
-                    basePresetMl === preset.ml &&
-                    Number(amountText) === preset.ml * multiplier;
-                  return (
-                    <Pressable
-                      key={preset.ml}
-                      accessibilityRole="button"
-                      onPress={() => selectContainer(preset.ml, multiplier)}
-                      style={({ pressed }) => [
-                        styles.presetChip,
-                        {
-                          backgroundColor: selected
-                            ? palette.surfaceElevated
-                            : palette.bg,
-                          borderColor: selected ? palette.water : palette.border,
-                        },
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <ThemedText
-                        variant="caption"
-                        style={[
-                          styles.tabularNum,
-                          {
-                            color: selected ? palette.water : palette.text,
-                            fontWeight: "700",
-                          },
-                        ]}
-                      >
-                        {preset.ml} ml
-                      </ThemedText>
-                      <ThemedText variant="caption" style={{ fontSize: 10 }}>
-                        {preset.label}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={styles.multiplierRow}>
-              <ThemedText variant="caption">Jumlah wadah:</ThemedText>
-              {MULTIPLIERS.map((factor) => {
-                const active =
-                  multiplier === factor &&
-                  Number(amountText) === basePresetMl * factor;
-                return (
-                  <Pressable
-                    key={factor}
-                    accessibilityRole="button"
-                    onPress={() => selectMultiplier(factor)}
-                    style={[
-                      styles.multChip,
-                      {
-                        backgroundColor: active
-                          ? palette.water
-                          : palette.surfaceElevated,
-                        borderColor: active ? palette.water : palette.border,
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="caption"
-                      style={[
-                        styles.tabularNum,
-                        {
-                          color: active ? "#06131D" : palette.text,
-                          fontWeight: "700",
-                        },
-                      ]}
-                    >
-                      {factor}x ({basePresetMl * factor} ml)
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {errorText ? (
-              <View
-                style={[
-                  styles.errorBox,
-                  {
-                    backgroundColor: palette.dangerSoft,
-                    borderColor: palette.danger,
-                  },
-                ]}
-              >
-                <ThemedText variant="caption" style={{ color: palette.danger }}>
-                  {errorText}
-                </ThemedText>
-              </View>
-            ) : null}
-          </ScrollView>
-
-          <View style={styles.actionsRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.border,
-                  borderWidth: 1,
-                },
-                pressed && styles.pressed,
-              ]}
-            >
-              <ThemedText variant="subhead" style={{ fontWeight: "600" }}>
-                Batal
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleSubmit}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                { backgroundColor: palette.water },
-                pressed && styles.pressed,
-              ]}
-            >
-              <ThemedText
-                variant="subhead"
-                style={{ fontWeight: "700", color: "#06131D" }}
-              >
-                {mode === "add" ? "Tambahkan" : "Simpan Total"}
-              </ThemedText>
-            </Pressable>
-          </View>
+          <ThemedText>ml</ThemedText>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+        <IconButton
+          icon="plus"
+          label={`Tambah ${STEP_ML} ml`}
+          size={52}
+          iconSize={24}
+          onPress={() => setAmount(amount + STEP_ML)}
+        />
+      </View>
+      <LabeledControl label="Wadah">
+        <View style={styles.containers}>
+          {CONTAINERS.map((item) => {
+            const active = matchesContainer && item.ml === containerMl;
+            const color = active ? palette.onTint : palette.text;
+            return (
+              <Pressable
+                key={item.ml}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${item.label}, ${item.ml} ml`}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setContainerMl(item.ml);
+                  setAmount(item.ml * count);
+                }}
+                style={[
+                  styles.container,
+                  {
+                    backgroundColor: active ? palette.accent : palette.surface,
+                  },
+                ]}
+              >
+                <Svg
+                  width={item.width}
+                  height={item.height}
+                  viewBox="0 0 20 40"
+                  preserveAspectRatio="none"
+                >
+                  <Path d={item.path} fill={palette.waterFill} />
+                </Svg>
+                <ThemedText
+                  numberOfLines={1}
+                  style={[styles.containerText, { color, fontWeight: "700" }]}
+                >
+                  {item.label}
+                </ThemedText>
+                <ThemedText style={[styles.containerText, { color }]}>
+                  {item.ml} ml
+                </ThemedText>
+              </Pressable>
+            );
+          })}
+        </View>
+      </LabeledControl>
+      <LabeledControl label="Jumlah wadah">
+        <Segmented
+          options={COUNTS}
+          value={matchesContainer ? count : null}
+          onChange={(next) => {
+            setCount(next);
+            setAmount(containerMl * next);
+          }}
+        />
+      </LabeledControl>
+      {errorText ? <ErrorNote message={errorText} /> : null}
+      <Button
+        title={
+          mode === "add"
+            ? `Tambahkan ${formatNumber(amount)} ml`
+            : `Jadikan total ${formatNumber(amount)} ml`
+        }
+        onPress={handleSubmit}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  overlayRoot: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.md,
+  today: {
+    marginTop: -10,
   },
-  card: {
-    zIndex: 1,
-    width: "100%",
-    maxWidth: 390,
-    maxHeight: "88%",
-    borderRadius: radius.lg + 4,
+  amount: {
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    borderRadius: radius.lg,
     borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm + 4,
-    shadowColor: "#000000",
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 12,
-  },
-  headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    justifyContent: "space-between",
   },
-  dropBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  flexOne: {
-    flex: 1,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  body: {
-    gap: spacing.sm + 2,
-  },
-  modeBar: {
+  amountValue: {
     flexDirection: "row",
-    borderRadius: radius.full,
-    borderWidth: 1,
-    padding: 3,
+    alignItems: "center",
     gap: 4,
   },
-  modePill: {
+  amountInput: {
+    minHeight: 60,
+    fontSize: 42,
+    fontWeight: "800",
+    letterSpacing: -1.5,
+    textAlign: "center",
+  },
+  containers: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  container: {
     flex: 1,
-    alignItems: "center",
-    paddingVertical: 7,
-    borderRadius: radius.full,
-  },
-  field: {
-    gap: 4,
-  },
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    paddingHorizontal: spacing.sm + 4,
-    minHeight: 46,
-    gap: spacing.xs,
-  },
-  textInput: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "700",
-    paddingVertical: 8,
-  },
-  presetBlock: {
-    gap: 6,
-  },
-  presetGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  presetChip: {
-    flexBasis: "48%",
-    flexGrow: 1,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs + 3,
-    gap: 1,
-  },
-  multiplierRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 6,
-  },
-  multChip: {
-    borderWidth: 1,
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 5,
-  },
-  errorBox: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.sm,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  actionBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: radius.md,
+    minHeight: 124,
+    paddingVertical: 10,
+    paddingHorizontal: 2,
+    borderRadius: 20,
     borderCurve: "continuous",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "flex-end",
+    gap: 3,
   },
-  tabularNum: {
-    fontVariant: ["tabular-nums"],
-  },
-  pressed: {
-    opacity: 0.78,
+  containerText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

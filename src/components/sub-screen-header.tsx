@@ -1,113 +1,58 @@
 import { useRouter } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { PlatformIcon } from "@/components/platform-icon";
+import { IconButton } from "@/components/controls";
 import { ThemedText } from "@/components/themed-text";
-import { useAppTheme } from "@/hooks/use-theme-mode";
-import { radius, spacing } from "@/theme";
-import { triggerSelectionHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
 
-interface SubScreenHeaderProps {
-  title: string;
-  subtitle?: string;
-  onBackPress?: () => void;
-  rightSlot?: React.ReactNode;
-}
-
-/**
- * Shared sub-page header with a reliable top-left back button across Web,
- * Android, and iOS so modal/stack routes never leave users stuck.
- */
+/** Title bar with a back button for every screen outside the tabs. */
 export function SubScreenHeader({
   title,
-  subtitle,
   onBackPress,
   rightSlot,
-}: SubScreenHeaderProps) {
+}: {
+  title: string;
+  onBackPress?: () => void;
+  rightSlot?: ReactNode;
+}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { palette } = useAppTheme();
 
   return (
-    <View
-      style={[
-        styles.bar,
-        {
-          paddingTop: Math.max(insets.top, spacing.sm) + spacing.xs,
-          backgroundColor: palette.bg,
-          borderBottomColor: palette.border,
-        },
-      ]}
-    >
-      <Pressable
-        accessibilityLabel="Kembali"
-        hitSlop={8}
-        onPress={() => {
-          triggerSelectionHaptic();
-          if (onBackPress) {
-            onBackPress();
-          } else {
-            goBackOrHome(router);
-          }
-        }}
-        style={({ pressed }) => [
-          styles.backBtn,
-          {
-            backgroundColor: palette.surfaceElevated,
-            borderColor: palette.border,
-          },
-          pressed && styles.pressed,
-        ]}
+    <View style={[styles.bar, { paddingTop: insets.top + 10 }]}>
+      <IconButton
+        icon="back"
+        label="Kembali"
+        iconSize={24}
+        onPress={onBackPress ?? (() => goBackOrHome(router))}
+      />
+      <ThemedText
+        variant="title"
+        accessibilityRole="header"
+        numberOfLines={1}
+        style={styles.title}
       >
-        <PlatformIcon
-          sf="chevron.left"
-          material="arrow-back"
-          size={19}
-          color={palette.text}
-        />
-      </Pressable>
-
-      <View style={styles.titleBlock}>
-        <ThemedText variant="headline" numberOfLines={1}>
-          {title}
-        </ThemedText>
-        {subtitle ? (
-          <ThemedText variant="caption" numberOfLines={1}>
-            {subtitle}
-          </ThemedText>
-        ) : null}
-      </View>
-
-      {rightSlot ? <View>{rightSlot}</View> : null}
+        {title}
+      </ThemedText>
+      {rightSlot}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm + 2,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm + 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 2,
+    paddingLeft: 10,
+    paddingRight: 20,
+    paddingBottom: 6,
   },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  titleBlock: {
+  title: {
     flex: 1,
-    minWidth: 0,
-    gap: 1,
-  },
-  pressed: {
-    opacity: 0.72,
+    fontSize: 21,
   },
 });

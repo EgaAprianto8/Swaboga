@@ -1,27 +1,19 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  TextInput,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { ScrollView, StyleSheet, Switch, View } from "react-native";
 
 import { Button } from "@/components/button";
-import { PlatformIcon } from "@/components/platform-icon";
+import { TextLink } from "@/components/controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
-import { NotificationVisualCard } from "@/components/swaboga-widget-preview";
+import { ThemedInput } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
 import { sendTestMealNotification } from "@/services/meal-reminders";
-import { radius, spacing } from "@/theme";
 import type { MealReminderSchedule, ReminderSlotId } from "@/types/nutrition";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
-import { parseManualHourMinute } from "@/utils/reminders";
+import { formatReminderTime, parseTimeText } from "@/utils/reminders";
 
 export function RemindersScreen() {
   const router = useRouter();
@@ -30,13 +22,10 @@ export function RemindersScreen() {
   const {
     reminderSettings,
     todayReminderItems,
-    widgetSnapshot,
     updateReminderSettings,
   } = useSwaboga();
 
   const [busy, setBusy] = useState(false);
-  const [selectedNotifSlotId, setSelectedNotifSlotId] =
-    useState<ReminderSlotId>("lunch");
 
   const applyReminderChange = async (
     nextSettings: typeof reminderSettings,
@@ -78,28 +67,12 @@ export function RemindersScreen() {
     );
   };
 
-  const handleCommitManualTime = (
-    id: ReminderSlotId,
-    hourRaw: string,
-    minuteRaw: string
-  ) => {
-    const target = reminderSettings.schedules.find((s) => s.id === id);
-    if (!target) return;
-    const nextTime = parseManualHourMinute(
-      hourRaw,
-      minuteRaw,
-      target.hour,
-      target.minute
-    );
-    if (nextTime.hour === target.hour && nextTime.minute === target.minute) {
-      return;
-    }
+  const handleTimeChange = (id: ReminderSlotId, hour: number, minute: number) => {
+    const target = reminderSettings.schedules.find((slot) => slot.id === id);
+    if (!target || (target.hour === hour && target.minute === minute)) return;
     const schedules = reminderSettings.schedules.map((slot) =>
-      slot.id === id
-        ? { ...slot, hour: nextTime.hour, minute: nextTime.minute }
-        : slot
+      slot.id === id ? { ...slot, hour, minute } : slot
     );
-    triggerSelectionHaptic();
     void applyReminderChange(
       { ...reminderSettings, schedules },
       reminderSettings.enabled
@@ -122,376 +95,202 @@ export function RemindersScreen() {
     }
   };
 
-  const activePreviewSchedule =
-    reminderSettings.schedules.find((s) => s.id === selectedNotifSlotId) ??
-    reminderSettings.schedules[0];
-
   return (
-    <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-      <SubScreenHeader
-        title="Pengingat Makan"
-        subtitle="Pratinjau notifikasi & jadwal harian"
-      />
-
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      <SubScreenHeader title="Pengingat makan" />
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        style={styles.flexOne}
         contentContainerStyle={styles.container}
       >
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.rowBetween}>
-            <ThemedText variant="headline">Pengingat Makan & Air</ThemedText>
-            <Switch
-              accessibilityLabel="Aktifkan semua pengingat jadwal makan"
-              disabled={busy}
-              value={reminderSettings.enabled}
-              onValueChange={handleMasterToggle}
-              trackColor={{ false: palette.track, true: palette.accent }}
-              thumbColor={palette.surface}
-            />
-          </View>
-
-          <View style={styles.chipWrap}>
-            {reminderSettings.schedules.map((slot) => {
-              const active = selectedNotifSlotId === slot.id;
-              return (
-                <Pressable
-                  key={slot.id}
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    setSelectedNotifSlotId(slot.id);
-                  }}
-                  style={[
-                    styles.filterChip,
-                    {
-                      backgroundColor: active
-                        ? palette.surfaceElevated
-                        : palette.bg,
-                      borderColor: active ? palette.text : palette.border,
-                    },
-                  ]}
-                >
-                  <ThemedText
-                    variant="caption"
-                    style={{
-                      color: active ? palette.text : palette.textMuted,
-                      fontWeight: active ? "700" : "500",
-                    }}
-                  >
-                    {slot.label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <NotificationVisualCard
-            schedule={activePreviewSchedule}
-            snapshot={widgetSnapshot}
-          />
-
-          <View style={styles.slotList}>
-            {todayReminderItems.map(({ schedule, isDueNow, isCompletedToday }) => {
-              const statusText = isCompletedToday
-                ? "Sudah dicatat"
-                : isDueNow
-                  ? "Belum dicatat"
-                  : "Terjadwal";
-
-              return (
-                <ReminderScheduleRow
-                  key={schedule.id}
-                  schedule={schedule}
-                  statusText={statusText}
-                  isCompletedToday={isCompletedToday}
-                  disabled={busy}
-                  onToggle={(next) => handleSlotToggle(schedule.id, next)}
-                  onCommitTime={(h, m) =>
-                    handleCommitManualTime(schedule.id, h, m)
-                  }
-                  onQuickLog={() => {
-                    triggerSelectionHaptic();
-                    if (schedule.mealType) {
-                      router.push({
-                        pathname: "/add-food",
-                        params: { meal: schedule.mealType },
-                      });
-                    } else {
-                      router.push("/");
-                    }
-                  }}
-                />
-              );
-            })}
-          </View>
-
-          <Button
-            title="Kirim Notif Uji Coba"
-            variant="secondary"
-            loading={busy}
-            onPress={() => void handleTestNotification()}
+        <View style={[styles.master, { backgroundColor: palette.panel }]}>
+          <ThemedText variant="headline">Semua pengingat</ThemedText>
+          <ReminderSwitch
+            label="Semua pengingat"
+            disabled={busy}
+            value={reminderSettings.enabled}
+            onChange={handleMasterToggle}
           />
         </View>
+        <View style={{ opacity: reminderSettings.enabled ? 1 : 0.6 }}>
+          {todayReminderItems.map(({ schedule, isDueNow, isCompletedToday }) => (
+            <ReminderRow
+              key={schedule.id}
+              schedule={schedule}
+              status={
+                isCompletedToday
+                  ? "Sudah dicatat"
+                  : !schedule.enabled
+                    ? "Mati"
+                    : isDueNow
+                      ? "Belum dicatat"
+                      : "Terjadwal"
+              }
+              disabled={busy}
+              onToggle={(next) => handleSlotToggle(schedule.id, next)}
+              onChangeTime={(hour, minute) =>
+                handleTimeChange(schedule.id, hour, minute)
+              }
+              onLog={
+                isCompletedToday || !schedule.enabled || !isDueNow
+                  ? undefined
+                  : () => {
+                      if (schedule.mealType) {
+                        router.push({
+                          pathname: "/add-food",
+                          params: { meal: schedule.mealType },
+                        });
+                      } else {
+                        router.push("/");
+                      }
+                    }
+              }
+            />
+          ))}
+        </View>
+        <Button
+          title="Kirim notifikasi uji coba"
+          variant="secondary"
+          loading={busy}
+          onPress={() => void handleTestNotification()}
+        />
       </ScrollView>
     </View>
   );
 }
 
-function ReminderScheduleRow({
+function ReminderSwitch({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: boolean;
+  disabled: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const { isDark, palette } = useAppTheme();
+  return (
+    <Switch
+      accessibilityLabel={label}
+      disabled={disabled}
+      value={value}
+      onValueChange={onChange}
+      trackColor={{ false: palette.logged, true: palette.accent }}
+      thumbColor={isDark && value ? palette.onTint : "#FFFFFF"}
+    />
+  );
+}
+
+function ReminderRow({
   schedule,
-  statusText,
-  isCompletedToday,
+  status,
   disabled,
   onToggle,
-  onCommitTime,
-  onQuickLog,
+  onChangeTime,
+  onLog,
 }: {
   schedule: MealReminderSchedule;
-  statusText: string;
-  isCompletedToday: boolean;
+  status: string;
   disabled: boolean;
   onToggle: (next: boolean) => void;
-  onCommitTime: (hourRaw: string, minuteRaw: string) => void;
-  onQuickLog: () => void;
+  onChangeTime: (hour: number, minute: number) => void;
+  onLog?: () => void;
 }) {
   const { palette } = useAppTheme();
-  const [hourText, setHourText] = useState(
-    String(schedule.hour).padStart(2, "0")
-  );
-  const [minuteText, setMinuteText] = useState(
-    String(schedule.minute).padStart(2, "0")
-  );
+  const savedTime = formatReminderTime(schedule.hour, schedule.minute);
+  // Null shows the saved time until the user starts typing.
+  const [draft, setDraft] = useState<string | null>(null);
 
-  useEffect(() => {
-    setHourText(String(schedule.hour).padStart(2, "0"));
-    setMinuteText(String(schedule.minute).padStart(2, "0"));
-  }, [schedule.hour, schedule.minute]);
-
-  const handleSubmitOrBlur = () => {
-    const normalized = parseManualHourMinute(
-      hourText,
-      minuteText,
-      schedule.hour,
-      schedule.minute
-    );
-    setHourText(String(normalized.hour).padStart(2, "0"));
-    setMinuteText(String(normalized.minute).padStart(2, "0"));
-    onCommitTime(String(normalized.hour), String(normalized.minute));
+  const commit = () => {
+    if (draft === null) return;
+    const next = parseTimeText(draft, schedule.hour, schedule.minute);
+    setDraft(null);
+    onChangeTime(next.hour, next.minute);
   };
 
   return (
-    <View
-      style={[
-        styles.slotRow,
-        {
-          backgroundColor: palette.surfaceElevated,
-          borderColor: palette.border,
-        },
-      ]}
-    >
-      <View style={styles.slotLeft}>
-        <View style={styles.slotTitleLine}>
-          <ThemedText variant="subhead" style={{ fontWeight: "700" }}>
-            {schedule.label}
-          </ThemedText>
-          <ThemedText
-            variant="caption"
-            style={{
-              color: isCompletedToday ? palette.accentText : palette.textSubtle,
-              fontWeight: "600",
-            }}
-          >
-            · {statusText}
-          </ThemedText>
-        </View>
-
-        <View style={styles.manualTimeRow}>
-          <TextInput
-            accessibilityLabel={`Jam pengingat ${schedule.label}`}
-            value={hourText}
-            onChangeText={(txt) =>
-              setHourText(txt.replace(/\D/g, "").slice(0, 2))
-            }
-            onBlur={handleSubmitOrBlur}
-            onSubmitEditing={handleSubmitOrBlur}
-            keyboardType="number-pad"
-            maxLength={2}
-            textAlignVertical="center"
-            style={[
-              styles.timeInput,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                color: palette.text,
-              },
-            ]}
+    <View style={[styles.row, { borderBottomColor: palette.separator }]}>
+      <View style={styles.flexOne}>
+        <ThemedText variant="headline">{schedule.label}</ThemedText>
+        <ThemedText variant="caption">{status}</ThemedText>
+        {onLog ? (
+          <TextLink
+            title="Catat"
+            accessibilityLabel={`Catat ${schedule.label}`}
+            onPress={onLog}
+            style={styles.logLink}
           />
-          <ThemedText variant="headline" style={styles.tabularNum}>
-            :
-          </ThemedText>
-          <TextInput
-            accessibilityLabel={`Menit pengingat ${schedule.label}`}
-            value={minuteText}
-            onChangeText={(txt) =>
-              setMinuteText(txt.replace(/\D/g, "").slice(0, 2))
-            }
-            onBlur={handleSubmitOrBlur}
-            onSubmitEditing={handleSubmitOrBlur}
-            keyboardType="number-pad"
-            maxLength={2}
-            textAlignVertical="center"
-            style={[
-              styles.timeInput,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                color: palette.text,
-              },
-            ]}
-          />
-          {!isCompletedToday ? (
-            <Pressable
-              accessibilityLabel={`Catat ${schedule.label}`}
-              onPress={onQuickLog}
-              style={({ pressed }) => [
-                styles.quickActionLink,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-                pressed && styles.pressed,
-              ]}
-            >
-              <ThemedText
-                variant="caption"
-                style={{ color: palette.textMuted, fontWeight: "600" }}
-              >
-                Isi
-              </ThemedText>
-              <PlatformIcon
-                sf="chevron.right"
-                material="chevron-right"
-                size={14}
-                color={palette.textMuted}
-              />
-            </Pressable>
-          ) : null}
-        </View>
+        ) : null}
       </View>
-
-      <Switch
-        accessibilityLabel={`Aktifkan pengingat ${schedule.label}`}
+      <ThemedInput
+        accessibilityLabel={`Jam ${schedule.label}`}
+        keyboardType="number-pad"
+        maxLength={5}
+        selectTextOnFocus
+        value={draft ?? savedTime}
+        onChangeText={setDraft}
+        onBlur={commit}
+        onSubmitEditing={commit}
+        style={[
+          styles.time,
+          {
+            backgroundColor: palette.surface,
+            borderColor: palette.inputBorder,
+          },
+        ]}
+      />
+      <ReminderSwitch
+        label={`Pengingat ${schedule.label}`}
         disabled={disabled}
         value={schedule.enabled}
-        onValueChange={onToggle}
-        trackColor={{ false: palette.track, true: palette.accent }}
-        thumbColor={palette.surface}
+        onChange={onToggle}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screenRoot: {
+  root: {
     flex: 1,
   },
   flexOne: {
     flex: 1,
   },
   container: {
-    padding: spacing.md,
-    gap: spacing.md,
-    paddingBottom: spacing.xl,
+    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+    gap: 14,
   },
-  card: {
-    borderRadius: radius.lg,
+  master: {
+    minHeight: 64,
+    paddingHorizontal: 16,
+    borderRadius: 22,
     borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm + 4,
-  },
-  rowBetween: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: spacing.sm,
   },
-  chipWrap: {
+  row: {
+    minHeight: 92,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.xs + 2,
+    alignItems: "center",
+    gap: 12,
   },
-  filterChip: {
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 6,
-    borderRadius: radius.full,
-    borderWidth: 1,
+  logLink: {
+    minHeight: 32,
   },
-  slotList: {
-    gap: spacing.sm,
-  },
-  slotRow: {
-    borderRadius: radius.md,
+  time: {
+    width: 82,
+    height: 48,
+    borderWidth: 1.5,
+    borderRadius: 14,
     borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.sm + 2,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  slotLeft: {
-    flex: 1,
-    gap: spacing.xs + 2,
-  },
-  slotTitleLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  manualTimeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  timeInput: {
-    width: 52,
-    height: 42,
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    textAlign: "center",
-    textAlignVertical: "center",
-    includeFontPadding: false,
-    fontSize: 16,
-    lineHeight: 20,
+    fontSize: 17,
     fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  quickActionLink: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    marginLeft: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 5,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-  },
-  tabularNum: {
-    fontVariant: ["tabular-nums"],
-  },
-  pressed: {
-    opacity: 0.72,
+    textAlign: "center",
   },
 });

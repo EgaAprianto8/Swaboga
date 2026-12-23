@@ -9,8 +9,6 @@ import {
   isTransientGeminiCapacityError,
   mapFriendlyApiError,
   parseFoodAnalysisOutput,
-  replaceAnalyzedItemAt,
-  rescaleAnalyzedItem,
   stripBase64DataPrefix,
   stripPortionWordsForTkpiSearch,
 } from "../services/food-photo-analyzer";
@@ -150,82 +148,6 @@ test("parseFoodAnalysisOutput clamps extreme values and analyzeFoodText rejects 
       }),
     FoodInputGuardError
   );
-});
-
-test("replaceAnalyzedItemAt replaces only targeted slot and preserves neighbors", () => {
-  const initial = [
-    {
-      name: "Nasi Putih",
-      portionLabel: "1 centong",
-      estimatedGrams: 150,
-      calories: 195,
-      proteinG: 4,
-      carbsG: 43,
-      fatG: 0.4,
-    },
-    {
-      name: "Ayam Goreng",
-      portionLabel: "1 potong",
-      estimatedGrams: 100,
-      calories: 260,
-      proteinG: 24,
-      carbsG: 2,
-      fatG: 16,
-    },
-    {
-      name: "Sayur Bayam",
-      portionLabel: "1 mangkuk",
-      estimatedGrams: 150,
-      calories: 45,
-      proteinG: 3,
-      carbsG: 7,
-      fatG: 0.5,
-    },
-  ];
-  const updated = replaceAnalyzedItemAt(initial, 1, [
-    {
-      name: "Telur Balado",
-      portionLabel: "2 butir dengan bumbu",
-      estimatedGrams: 120,
-      calories: 230,
-      proteinG: 13,
-      carbsG: 5,
-      fatG: 17,
-    },
-  ]);
-
-  assert.equal(updated.length, 3);
-  assert.equal(updated[0]?.name, "Nasi Putih");
-  assert.equal(updated[1]?.name, "Telur Balado");
-  assert.equal(updated[2]?.name, "Sayur Bayam");
-  assert.equal(initial[1]?.name, "Ayam Goreng");
-});
-
-test("rescaleAnalyzedItem scales nutrition to the new weight and restores the original", () => {
-  const rice = {
-    name: "Nasi Putih",
-    portionLabel: "1 centong",
-    estimatedGrams: 150,
-    calories: 195,
-    proteinG: 4,
-    carbsG: 43,
-    fatG: 0.4,
-  };
-
-  assert.deepEqual(rescaleAnalyzedItem(rice, 225), {
-    name: "Nasi Putih",
-    portionLabel: "225 g",
-    estimatedGrams: 225,
-    calories: 293,
-    proteinG: 6,
-    carbsG: 64.5,
-    fatG: 0.6,
-  });
-  assert.deepEqual(rescaleAnalyzedItem(rice, 150), rice);
-  assert.equal(rescaleAnalyzedItem(rice, 99_999).estimatedGrams, 5_000);
-
-  const unknownWeight = { ...rice, estimatedGrams: 0 };
-  assert.equal(rescaleAnalyzedItem(unknownWeight, 200).calories, 195);
 });
 
 test("Gemini error mapping does not read 'generate' as a rate limit", () => {

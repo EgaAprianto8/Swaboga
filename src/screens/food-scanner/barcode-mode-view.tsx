@@ -7,32 +7,36 @@ import {
 } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button } from "@/components/button";
-import { CompactMacroIcons } from "@/components/food-visuals";
 import { BarcodeProductForm } from "@/components/barcode-product-form";
-import { FrostedSurface } from "@/components/frosted-surface";
-import { PlatformIcon } from "@/components/platform-icon";
+import { Button } from "@/components/button";
+import { CameraInput } from "@/components/camera-input";
+import {
+  CameraAction,
+  CameraPermissionNote,
+  CameraStage,
+  type FoodScanMode,
+} from "@/components/camera-stage";
+import {
+  LabeledControl,
+  PortionFactorSelector,
+  TextLink,
+} from "@/components/controls";
+import { FoodArt } from "@/components/food-art";
+import { MealSlotSelector } from "@/components/meal-slot-selector";
+import { SubScreenHeader } from "@/components/sub-screen-header";
 import { ThemedText } from "@/components/themed-text";
+import { useLogTarget } from "@/hooks/use-log-target";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
@@ -41,15 +45,13 @@ import {
   isValidBarcode,
   normalizeBarcode,
 } from "@/services/open-food-facts";
-import { radius, spacing } from "@/theme";
+import { CAMERA } from "@/theme";
 import type { BarcodeProduct, MealType } from "@/types/nutrition";
-import {
-  triggerSelectionHaptic,
-  triggerSuccessHaptic,
-} from "@/utils/haptics";
+import { scaleLabel } from "@/utils/analyzed-portion";
+import { triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
+import { formatNumber } from "@/utils/number";
 
-const PORTION_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 const SUPPORTED_BARCODE_TYPES: BarcodeType[] = [
   "ean13",
   "ean8",
@@ -59,26 +61,22 @@ const SUPPORTED_BARCODE_TYPES: BarcodeType[] = [
   "code39",
 ];
 
-interface BarcodeModeViewProps {
-  mealType: MealType;
-  onChangeMealType?: (next: MealType) => void;
-  topHud?: ReactNode;
-}
-
-/**
- * Full-height 9:16 portrait barcode camera scanner with floating blurred manual
- * lookup overlay, gallery barcode image detection, and Open Food Facts nutrition card.
- */
+/** Barcode camera, and the product or nutrition form that a scan leads to. */
 export function BarcodeModeView({
   mealType,
-  topHud,
-}: BarcodeModeViewProps) {
+  onChangeMealType,
+  onChangeMode,
+}: {
+  mealType: MealType;
+  onChangeMealType: (next: MealType) => void;
+  onChangeMode: (next: FoodScanMode) => void;
+}) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
   const { selectedDate, addFoodLog, getBarcodeProduct, saveBarcodeProduct } =
     useSwaboga();
+  const logTarget = useLogTarget(mealType);
 
   const [permission, requestPermission] = useCameraPermissions();
   const didAutoAskRef = useRef(false);
@@ -149,8 +147,8 @@ export function BarcodeModeView({
       return;
     }
 
+    // The scan stays locked, or the same code would fail again every second.
     setErrorMessage(res.message);
-    setScanLocked(false);
   }, [getBarcodeProduct]);
 
   const handleBarcodeScanned = useCallback(
@@ -169,12 +167,11 @@ export function BarcodeModeView({
   );
 
   const handlePickBarcodeFromGallery = async () => {
-    triggerSelectionHaptic();
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       Alert.alert(
-        "Izin Galeri Diperlukan",
-        "Izinkan akses galeri foto untuk memindai gambar barcode."
+        "Galeri belum diizinkan",
+        "Izinkan akses galeri untuk memilih foto barcode."
       );
       return;
     }
@@ -199,7 +196,7 @@ export function BarcodeModeView({
       if (!detected?.data) {
         setLoading(false);
         showToast(
-          "Tidak ada barcode terbaca di foto tersebut. Coba foto yang lebih fokus atau ketik manual.",
+          "Barcode di foto ini tidak terbaca. Coba foto lain atau ketik nomornya.",
           "info"
         );
         return;
@@ -212,14 +209,13 @@ export function BarcodeModeView({
     } catch {
       setLoading(false);
       showToast(
-        "Gagal memindai barcode dari gambar galeri pada perangkat ini.",
+        "Foto dari galeri tidak bisa dipindai di HP ini.",
         "error"
       );
     }
   };
 
   const handleResetScan = () => {
-    triggerSelectionHaptic();
     lastScannedRef.current = null;
     setFoundProduct(null);
     setNotFoundCode(null);
@@ -249,39 +245,28 @@ export function BarcodeModeView({
     }
   };
 
+  const scaleMacro = (grams: number) =>
+    Math.round(grams * multiplier * 10) / 10;
+
   const handleSaveProduct = async () => {
     if (!foundProduct) return;
     setSaving(true);
     try {
-      const scaledCalories = Math.round(foundProduct.calories * multiplier);
-      const scaledProtein =
-        Math.round(foundProduct.proteinG * multiplier * 10) / 10;
-      const scaledCarbs =
-        Math.round(foundProduct.carbsG * multiplier * 10) / 10;
-      const scaledFat = Math.round(foundProduct.fatG * multiplier * 10) / 10;
-      const portionText =
-        multiplier === 1
-          ? foundProduct.portionLabel
-          : `${multiplier}x ${foundProduct.portionLabel}`;
-
       await addFoodLog({
         dateKey: selectedDate,
         mealType,
         foodName: foundProduct.name,
-        portionLabel: portionText,
-        calories: scaledCalories,
-        proteinG: scaledProtein,
-        carbsG: scaledCarbs,
-        fatG: scaledFat,
+        portionLabel: scaleLabel(foundProduct.portionLabel, multiplier),
+        calories: Math.round(foundProduct.calories * multiplier),
+        proteinG: scaleMacro(foundProduct.proteinG),
+        carbsG: scaleMacro(foundProduct.carbsG),
+        fatG: scaleMacro(foundProduct.fatG),
         source: "barcode",
         notes: `Barcode: ${foundProduct.barcode}`,
       });
 
       triggerSuccessHaptic();
-      showToast(
-        `${foundProduct.name} (+${scaledCalories} kkal) disimpan.`,
-        "success"
-      );
+      showToast(`${foundProduct.name} tersimpan.`);
       goBackOrHome(router);
     } catch (err) {
       showToast(
@@ -293,352 +278,219 @@ export function BarcodeModeView({
     }
   };
 
-  const cardSurfaceStyle = {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-  };
-
-  if (foundProduct || notFoundCode || errorMessage) {
-    const scaledCalories = foundProduct
-      ? Math.round(foundProduct.calories * multiplier)
-      : 0;
-    const scaledProtein = foundProduct
-      ? Math.round(foundProduct.proteinG * multiplier * 10) / 10
-      : 0;
-    const scaledCarbs = foundProduct
-      ? Math.round(foundProduct.carbsG * multiplier * 10) / 10
-      : 0;
-    const scaledFat = foundProduct
-      ? Math.round(foundProduct.fatG * multiplier * 10) / 10
-      : 0;
-
-    const formBarcode = foundProduct?.barcode ?? notFoundCode;
-
+  const formBarcode = notFoundCode ?? (formOpen ? foundProduct?.barcode : null);
+  if (formBarcode) {
     return (
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.flexOne}
-      >
-        {topHud ? <View style={styles.resultHudWrap}>{topHud}</View> : null}
-        <ScrollView
+      <View style={[styles.flexOne, { backgroundColor: palette.bg }]}>
+        <SubScreenHeader
+          title={foundProduct ? "Ubah data gizi" : "Isi data gizi"}
+          onBackPress={
+            foundProduct ? () => setFormOpen(false) : handleResetScan
+          }
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "web" ? undefined : "padding"}
           style={styles.flexOne}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
-            styles.resultContainer,
-            { paddingBottom: Math.max(insets.bottom, spacing.lg) },
-          ]}
         >
-        {errorMessage ? (
-          <View
-            style={[
-              styles.noticeCard,
-              {
-                backgroundColor: palette.dangerSoft,
-                borderColor: palette.danger,
-              },
-            ]}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.container}
           >
-            <ThemedText variant="subhead" style={{ color: palette.danger }}>
-              {errorMessage}
+            {foundProduct ? null : (
+              <ThemedText style={{ color: palette.textMuted }}>
+                Barcode {formBarcode} belum punya data gizi. Isi sekali dari
+                label kemasan, lalu scan berikutnya langsung terisi.
+              </ThemedText>
+            )}
+            <BarcodeProductForm
+              barcode={formBarcode}
+              product={foundProduct}
+              initialName={missingName}
+              saving={saving}
+              cancelTitle={foundProduct ? "Batal" : "Scan ulang"}
+              onCancel={
+                foundProduct ? () => setFormOpen(false) : handleResetScan
+              }
+              onSubmit={(product) => void handleSaveForm(product)}
+            />
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
+
+  if (foundProduct) {
+    const macros = [
+      { label: "Protein", value: foundProduct.proteinG },
+      { label: "Karbo", value: foundProduct.carbsG },
+      { label: "Lemak", value: foundProduct.fatG },
+    ];
+    return (
+      <View style={[styles.flexOne, { backgroundColor: palette.bg }]}>
+        <SubScreenHeader
+          title="Produk ditemukan"
+          onBackPress={handleResetScan}
+        />
+        <ScrollView contentContainerStyle={styles.container}>
+          <View style={[styles.picture, { backgroundColor: palette.panel }]}>
+            <FoodArt foodName={foundProduct.name} size={130} />
+          </View>
+          <View>
+            <ThemedText variant="title">{foundProduct.name}</ThemedText>
+            <ThemedText variant="subhead">
+              Per {foundProduct.portionLabel}, kode {foundProduct.barcode}
             </ThemedText>
-            <Button
-              title="Kembali ke Kamera"
-              variant="secondary"
-              size="sm"
+          </View>
+          <View>
+            <ThemedText>
+              <ThemedText style={styles.calories}>
+                {formatNumber(Math.round(foundProduct.calories * multiplier))}
+              </ThemedText>{" "}
+              kkal
+            </ThemedText>
+            <View style={styles.macros}>
+              {macros.map((macro) => (
+                <ThemedText
+                  key={macro.label}
+                  variant="subhead"
+                  style={{ color: palette.text }}
+                >
+                  {macro.label}{" "}
+                  <ThemedText
+                    variant="subhead"
+                    style={{ color: palette.text, fontWeight: "700" }}
+                  >
+                    {foundProduct.macrosComplete || macro.value > 0
+                      ? `${formatNumber(scaleMacro(macro.value), 1)} g`
+                      : "?"}
+                  </ThemedText>
+                </ThemedText>
+              ))}
+            </View>
+          </View>
+          <LabeledControl label="Jumlah sajian">
+            <PortionFactorSelector
+              value={multiplier}
+              onChange={setMultiplier}
+            />
+          </LabeledControl>
+          <LabeledControl label="Waktu makan">
+            <MealSlotSelector value={mealType} onChange={onChangeMealType} />
+          </LabeledControl>
+          <Button
+            title={`Simpan ke ${logTarget}`}
+            loading={saving}
+            onPress={() => void handleSaveProduct()}
+          />
+          <View style={styles.links}>
+            <TextLink
+              title="Scan lagi"
+              disabled={saving}
               onPress={handleResetScan}
             />
-          </View>
-        ) : null}
-
-        {formOpen && formBarcode ? (
-          <BarcodeProductForm
-            barcode={formBarcode}
-            product={foundProduct}
-            initialName={missingName}
-            saving={saving}
-            onCancel={() => setFormOpen(false)}
-            onSubmit={(product) => void handleSaveForm(product)}
-          />
-        ) : null}
-
-        {notFoundCode && !formOpen ? (
-          <View style={[styles.card, cardSurfaceStyle]}>
-            <ThemedText variant="headline">
-              {missingName ?? "Data Gizi Belum Ada"}
-            </ThemedText>
-            <ThemedText variant="caption">
-              Data gizi barcode {notFoundCode} belum tersedia. Isi sekali dari
-              label kemasan.
-            </ThemedText>
-            <View style={styles.actionRow}>
-              <Button
-                title="Scan Ulang"
-                variant="secondary"
-                size="sm"
-                onPress={handleResetScan}
-              />
-              <Button
-                title="Isi Data Gizi"
-                size="sm"
-                style={styles.flexOne}
-                onPress={() => setFormOpen(true)}
-              />
-            </View>
-          </View>
-        ) : null}
-
-        {foundProduct && !formOpen ? (
-          <View style={[styles.card, cardSurfaceStyle]}>
-            <View style={styles.productHeader}>
-              <View style={styles.flexOne}>
-                <ThemedText variant="headline">{foundProduct.name}</ThemedText>
-                <ThemedText variant="caption">
-                  Takaran: {foundProduct.portionLabel} · Kode {foundProduct.barcode}
-                </ThemedText>
-              </View>
-              <View style={styles.calorieBadge}>
-                <PlatformIcon
-                  sf="flame.fill"
-                  material="local-fire-department"
-                  size={18}
-                  color={palette.streak}
-                />
-                <ThemedText
-                  variant="title"
-                  style={[styles.tabularNum, { fontSize: 18 }]}
-                >
-                  {scaledCalories} kkal
-                </ThemedText>
-              </View>
-            </View>
-
-            <CompactMacroIcons
-              proteinG={scaledProtein}
-              carbsG={scaledCarbs}
-              fatG={scaledFat}
-            />
-
-            <Button
+            <TextLink
               title={
                 foundProduct.macrosComplete
-                  ? "Ubah Data Gizi"
-                  : "Lengkapi Data Makro"
+                  ? "Ubah data gizi"
+                  : "Lengkapi data gizi"
               }
-              variant="ghost"
-              size="sm"
               disabled={saving}
               onPress={() => setFormOpen(true)}
             />
-
-            <View style={styles.chipRow}>
-              <ThemedText variant="caption" style={{ fontWeight: "600" }}>
-                Porsi:
-              </ThemedText>
-              {PORTION_MULTIPLIERS.map((m) => {
-                const active = multiplier === m;
-                return (
-                  <Pressable
-                    key={m}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      setMultiplier(m);
-                    }}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active
-                          ? palette.accent
-                          : palette.surfaceElevated,
-                        borderColor: active ? palette.accent : palette.border,
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="caption"
-                      style={{
-                        fontWeight: "700",
-                        color: active ? palette.onTint : palette.text,
-                      }}
-                    >
-                      {m}x
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.actionRow}>
-              <Button
-                title="Scan Ulang"
-                variant="secondary"
-                disabled={saving}
-                onPress={handleResetScan}
-              />
-              <Button
-                title="Simpan ke Catatan"
-                loading={saving}
-                onPress={() => void handleSaveProduct()}
-                style={styles.flexOne}
-              />
-            </View>
           </View>
-        ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     );
   }
 
   return (
-    <View
-      style={[
-        styles.cameraStage,
-        { marginBottom: Math.max(insets.bottom, spacing.sm) },
-      ]}
-    >
-      {permission?.granted ? (
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          enableTorch={torch}
-          barcodeScannerSettings={{ barcodeTypes: SUPPORTED_BARCODE_TYPES }}
-          onBarcodeScanned={scanLocked ? undefined : handleBarcodeScanned}
-        />
-      ) : (
-        <View style={styles.permissionFallback}>
-          <PlatformIcon
-            sf="barcode.viewfinder"
-            material="qr-code-scanner"
-            size={42}
-            color="#86EFAC"
+    <CameraStage
+      mode="barcode"
+      onChangeMode={onChangeMode}
+      onClose={() => goBackOrHome(router)}
+      torch={torch}
+      onToggleTorch={() => setTorch(!torch)}
+      camera={
+        permission?.granted ? (
+          <CameraView
+            style={styles.flexOne}
+            facing="back"
+            enableTorch={torch}
+            barcodeScannerSettings={{ barcodeTypes: SUPPORTED_BARCODE_TYPES }}
+            onBarcodeScanned={scanLocked ? undefined : handleBarcodeScanned}
           />
-          <ThemedText
-            variant="subhead"
-            style={{ color: "#FFFFFF", fontWeight: "700", textAlign: "center" }}
-          >
-            Aktifkan Kamera untuk Scan Barcode
-          </ThemedText>
-          <ThemedText
-            variant="caption"
-            style={{
-              color: "rgba(226, 232, 240, 0.82)",
-              textAlign: "center",
-            }}
-          >
-            Anda juga tetap dapat memilih gambar dari galeri atau mengetik kode
-            di atas.
-          </ThemedText>
-          {permission ? (
+        ) : null
+      }
+      overlay={
+        errorMessage ? (
+          <View style={[styles.notice, { backgroundColor: palette.bg }]}>
+            <ThemedText variant="headline">{errorMessage}</ThemedText>
             <Button
-              title="Izinkan Kamera"
+              title="Coba lagi"
               size="sm"
-              onPress={() => void requestPermission()}
-            />
-          ) : null}
-        </View>
-      )}
-
-      {/* Center Reticle Overlay (positioned safely clear of top blurred stack & bottom controls) */}
-      {permission?.granted ? (
-        <View pointerEvents="none" style={styles.reticleSafeZone}>
-          <View style={[styles.reticleBox, { borderColor: palette.accent }]} />
-          <FrostedSurface style={styles.reticleStatusPill}>
-            {loading ? (
-              <View style={styles.rowCenterSmall}>
-                <ActivityIndicator size="small" color="#86EFAC" />
-                <ThemedText
-                  variant="caption"
-                  style={{ color: "#FFFFFF", fontWeight: "600" }}
-                >
-                  Mencari produk...
-                </ThemedText>
-              </View>
-            ) : (
-              <ThemedText
-                variant="caption"
-                style={{ color: "#FFFFFF", fontWeight: "600" }}
-              >
-                Arahkan ke barcode kemasan (EAN / UPC)
-              </ThemedText>
-            )}
-          </FrostedSurface>
-        </View>
-      ) : null}
-
-      {/* Top Floating Blurred Stack: Foto AI/Barcode + MealSlot + Manual Lookup */}
-      <View style={styles.floatingTopStack}>
-        {topHud}
-        <FrostedSurface style={styles.floatingManualBox}>
-          <ThemedText
-            variant="caption"
-            style={{ color: "rgba(226, 232, 240, 0.92)", fontWeight: "700" }}
-          >
-            Cari Kode Barcode Manual
-          </ThemedText>
-          <View style={styles.inputRow}>
-            <TextInput
-              value={manualBarcode}
-              onChangeText={setManualBarcode}
-              keyboardType="number-pad"
-              returnKeyType="search"
-              placeholder="Contoh: 8998866200578"
-              placeholderTextColor="rgba(203, 213, 225, 0.65)"
-              onSubmitEditing={() => void lookupBarcode(manualBarcode)}
-              style={styles.floatingInput}
-            />
-            <Button
-              title="Cari"
-              size="sm"
-              loading={loading}
-              disabled={loading || !manualBarcode.trim()}
               onPress={() => void lookupBarcode(manualBarcode)}
             />
+            <Button
+              title="Scan produk lain"
+              variant="ghost"
+              size="sm"
+              onPress={handleResetScan}
+            />
           </View>
-        </FrostedSurface>
+        ) : permission?.granted ? (
+          <>
+            <View style={styles.frame} />
+            <View style={styles.hint}>
+              {loading ? (
+                <ActivityIndicator size="small" color={CAMERA.highlight} />
+              ) : null}
+              <ThemedText variant="subhead" style={styles.hintText}>
+                {loading ? "Mencari produk" : "Arahkan ke barcode kemasan"}
+              </ThemedText>
+            </View>
+          </>
+        ) : (
+          <CameraPermissionNote
+            permission={permission}
+            onRequest={() => void requestPermission()}
+          />
+        )
+      }
+    >
+      <View style={styles.search}>
+        <CameraInput
+          accessibilityLabel="Nomor barcode"
+          placeholder="Atau ketik nomor barcode"
+          keyboardType="number-pad"
+          returnKeyType="search"
+          value={manualBarcode}
+          onChangeText={setManualBarcode}
+          onSubmitEditing={() => void lookupBarcode(manualBarcode)}
+        />
+        <Button
+          title="Cari"
+          variant="highlight"
+          loading={loading}
+          disabled={!manualBarcode.trim()}
+          onPress={() => void lookupBarcode(manualBarcode)}
+        />
       </View>
-
-      {/* Bottom Floating Gallery + Torch Bar */}
-      <View style={styles.floatingBottomRow}>
-        <Pressable
-          accessibilityLabel="Pilih Foto Barcode dari Galeri"
+      <View style={styles.links}>
+        <CameraAction
+          icon="gallery"
+          label="Galeri"
           disabled={loading}
           onPress={() => void handlePickBarcodeFromGallery()}
-          style={({ pressed }) => [pressed && styles.pressed]}
-        >
-          <FrostedSurface style={styles.floatingActionPill}>
-            <PlatformIcon
-              sf="photo.on.rectangle"
-              material="photo-library"
-              size={18}
-              color="#FFFFFF"
-            />
-            <ThemedText
-              variant="caption"
-              style={{ color: "#FFFFFF", fontWeight: "700" }}
-            >
-              Galeri
-            </ThemedText>
-          </FrostedSurface>
-        </Pressable>
-
-        <Pressable
-          accessibilityLabel="Nyalakan lampu flash"
-          onPress={() => {
-            triggerSelectionHaptic();
-            setTorch((prev) => !prev);
-          }}
-          style={({ pressed }) => [pressed && styles.pressed]}
-        >
-          <FrostedSurface style={styles.floatingCircleBtn}>
-            <PlatformIcon
-              sf={torch ? "bolt.fill" : "bolt.slash"}
-              material={torch ? "flash-on" : "flash-off"}
-              size={19}
-              color={torch ? "#FDE047" : "#FFFFFF"}
-            />
-          </FrostedSurface>
-        </Pressable>
+        />
+        <CameraAction
+          icon="pen"
+          label="Tulis saja"
+          onPress={() =>
+            router.replace({ pathname: "/add-food", params: { meal: mealType } })
+          }
+        />
       </View>
-    </View>
+    </CameraStage>
   );
 }
 
@@ -646,154 +498,68 @@ const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
   },
-  cameraStage: {
-    flex: 1,
-    marginHorizontal: spacing.sm,
-    borderRadius: radius.lg,
+  container: {
+    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+    gap: 16,
+  },
+  picture: {
+    height: 170,
+    borderRadius: 26,
     borderCurve: "continuous",
-    overflow: "hidden",
-    backgroundColor: "#050816",
-    position: "relative",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  permissionFallback: {
-    padding: spacing.xl,
-    paddingTop: 200,
-    paddingBottom: 70,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-  },
-  resultHudWrap: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.xs,
-  },
-  floatingTopStack: {
-    position: "absolute",
-    top: spacing.sm,
-    left: spacing.sm,
-    right: spacing.sm,
-    gap: spacing.xs + 2,
-  },
-  floatingManualBox: {
-    padding: spacing.sm + 2,
-    gap: 6,
-  },
-  floatingInput: {
-    flex: 1,
-    color: "#FFFFFF",
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    borderColor: "rgba(255, 255, 255, 0.22)",
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 8,
-    fontSize: 15,
-  },
-  reticleSafeZone: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-    paddingTop: 165,
-    paddingBottom: 68,
-  },
-  reticleBox: {
-    width: 232,
-    height: 128,
-    borderWidth: 2,
-    borderRadius: radius.md,
-    backgroundColor: "rgba(255,255,255,0.04)",
-  },
-  reticleStatusPill: {
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  rowCenterSmall: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  floatingBottomRow: {
-    position: "absolute",
-    bottom: spacing.md,
-    left: spacing.md,
-    right: spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  floatingActionPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: radius.full,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.md,
-  },
-  floatingCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
   },
-  resultContainer: {
-    padding: spacing.md,
-    gap: spacing.md,
+  calories: {
+    fontSize: 44,
+    lineHeight: 54,
+    fontWeight: "800",
+    letterSpacing: -1.6,
   },
-  card: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  noticeCard: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  inputRow: {
-    flexDirection: "row",
-    gap: spacing.xs + 2,
-    alignItems: "center",
-  },
-  productHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  calorieBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  tabularNum: {
-    fontVariant: ["tabular-nums"],
-  },
-  chipRow: {
+  macros: {
+    marginTop: 4,
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
-    gap: spacing.xs + 2,
+    columnGap: 20,
   },
-  chip: {
-    paddingVertical: spacing.xs + 1,
-    paddingHorizontal: spacing.sm + 3,
-    borderRadius: radius.full,
-    borderWidth: 1,
-  },
-  actionRow: {
+  links: {
     flexDirection: "row",
-    gap: spacing.sm,
+    justifyContent: "space-between",
   },
-  pressed: {
-    opacity: 0.72,
+  notice: {
+    width: "100%",
+    padding: 18,
+    borderRadius: 22,
+    borderCurve: "continuous",
+    gap: 10,
+  },
+  frame: {
+    width: "72%",
+    maxWidth: 280,
+    height: 136,
+    borderWidth: 4,
+    borderColor: CAMERA.highlight,
+    borderRadius: 20,
+    borderCurve: "continuous",
+  },
+  hint: {
+    minHeight: 40,
+    marginTop: 18,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    backgroundColor: CAMERA.bg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  hintText: {
+    color: CAMERA.text,
+    fontWeight: "600",
+  },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
 });

@@ -63,7 +63,7 @@ export function formatDisplayDate(
   today: string = getTodayDateKey()
 ): string {
   if (dateKey === today) {
-    return "Hari Ini";
+    return "Hari ini";
   }
   if (dateKey === shiftDateKey(today, -1)) {
     return "Kemarin";

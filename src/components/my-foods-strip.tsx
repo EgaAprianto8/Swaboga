@@ -1,247 +1,152 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
-import {
-  CompactMacroIcons,
-  FoodIconBadge,
-} from "@/components/food-visuals";
-import { PlatformIcon } from "@/components/platform-icon";
+import { SectionTitle, TextTabs } from "@/components/controls";
+import { FoodArt } from "@/components/food-art";
+import { Icon } from "@/components/icon";
 import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import { radius, spacing } from "@/theme";
+import { ON_HEAD, radius } from "@/theme";
 import type { QuickFoodCandidate } from "@/types/nutrition";
 import { triggerSelectionHaptic } from "@/utils/haptics";
+import { formatNumber } from "@/utils/number";
 
-interface MyFoodsStripProps {
-  title?: string;
-  subtitle?: string;
-  onSelectCandidate: (candidate: QuickFoodCandidate) => void;
+export function getFoodKey(food: QuickFoodCandidate): string {
+  return `${food.foodName}::${food.portionLabel}`;
 }
 
+/** Foods from the user's own history as tiles, three to a row. */
 export function MyFoodsStrip({
-  title = "Makanan Saya",
-  subtitle = "Ketuk 1x untuk langsung catat",
+  title,
+  selectedKeys,
   onSelectCandidate,
-}: MyFoodsStripProps) {
+}: {
+  title: string;
+  selectedKeys?: ReadonlySet<string>;
+  onSelectCandidate: (candidate: QuickFoodCandidate) => void;
+}) {
   const { palette } = useAppTheme();
   const { recentFoods, frequentFoods } = useSwaboga();
-  const [tab, setTab] = useState<"recent" | "frequent">("recent");
+  const [tab, setTab] = useState<"frequent" | "recent">("frequent");
 
-  if (recentFoods.length === 0 && frequentFoods.length === 0) {
-    return null;
-  }
-
-  const list = tab === "recent" ? recentFoods : frequentFoods;
+  if (recentFoods.length === 0) return null;
+  const foods = tab === "recent" ? recentFoods : frequentFoods;
 
   return (
     <View style={styles.section}>
-      <View style={styles.headerRow}>
-        <View style={styles.flexOne}>
-          <ThemedText variant="headline">{title}</ThemedText>
-          <ThemedText variant="caption">{subtitle}</ThemedText>
-        </View>
-
-        <View
-          style={[
-            styles.toggleWrap,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          {(
-            [
-              { key: "recent", label: "Terbaru" },
-              { key: "frequent", label: "Sering" },
-            ] as const
-          ).map((opt) => {
-            const active = tab === opt.key;
-            return (
+      <SectionTitle
+        title={title}
+        right={
+          <TextTabs
+            options={[
+              { value: "frequent", label: "Sering" },
+              { value: "recent", label: "Terbaru" },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        }
+      />
+      <View style={styles.grid}>
+        {foods.map((food) => {
+          const key = getFoodKey(food);
+          const active = selectedKeys?.has(key) ?? false;
+          const color = active ? palette.onTint : palette.text;
+          return (
+            <View key={key} style={styles.cell}>
               <Pressable
-                key={opt.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${food.foodName}, ${food.portionLabel}, ${Math.round(food.calories)} kkal`}
                 onPress={() => {
                   triggerSelectionHaptic();
-                  setTab(opt.key);
+                  onSelectCandidate(food);
                 }}
-                style={[
-                  styles.togglePill,
-                  active && { backgroundColor: palette.accentSoft },
+                style={({ pressed }) => [
+                  styles.tile,
+                  {
+                    backgroundColor: active ? palette.accent : palette.surface,
+                    opacity: pressed ? 0.75 : 1,
+                  },
                 ]}
               >
+                <FoodArt foodName={food.foodName} size={66} />
                 <ThemedText
                   variant="caption"
-                  style={{
-                    color: active ? palette.accentText : palette.textMuted,
-                    fontWeight: active ? "700" : "500",
-                  }}
+                  numberOfLines={2}
+                  style={{ color, fontWeight: "700", textAlign: "center" }}
                 >
-                  {opt.label}
+                  {food.foodName}
                 </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {list.map((item) => (
-          <Pressable
-            key={`${item.foodName}-${item.portionLabel}`}
-            accessibilityLabel={`Catat ulang ${item.foodName}`}
-            onPress={() => {
-              triggerSelectionHaptic();
-              onSelectCandidate(item);
-            }}
-            style={({ pressed }) => [
-              styles.itemCard,
-              {
-                backgroundColor: pressed
-                  ? palette.surfaceElevated
-                  : palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <View style={styles.cardTopRow}>
-              <FoodIconBadge foodName={item.foodName} size={30} />
-              <View style={styles.flexOne}>
-                <ThemedText
-                  variant="subhead"
-                  style={{ fontWeight: "700" }}
-                  numberOfLines={1}
-                >
-                  {item.foodName}
-                </ThemedText>
-                <ThemedText variant="caption" numberOfLines={1}>
-                  {item.portionLabel}
-                </ThemedText>
-              </View>
-              {item.useCount > 1 ? (
-                <View
-                  style={[
-                    styles.countBadge,
-                    { backgroundColor: palette.streakSoft },
-                  ]}
-                >
+                <View>
                   <ThemedText
-                    variant="caption"
-                    style={[
-                      styles.tabularNum,
-                      { fontSize: 10, color: palette.streak, fontWeight: "700" },
-                    ]}
+                    numberOfLines={1}
+                    style={[styles.small, { color }]}
                   >
-                    {item.useCount}x
+                    {food.portionLabel}
+                  </ThemedText>
+                  <ThemedText style={[styles.small, { color }]}>
+                    {formatNumber(Math.round(food.calories))} kkal
                   </ThemedText>
                 </View>
-              ) : null}
+                {active ? (
+                  <View style={styles.check}>
+                    <Icon
+                      name="check"
+                      size={16}
+                      strokeWidth={3}
+                      color={ON_HEAD.onHighlight}
+                    />
+                  </View>
+                ) : null}
+              </Pressable>
             </View>
-
-            <CompactMacroIcons
-              proteinG={item.proteinG}
-              carbsG={item.carbsG}
-              fatG={item.fatG}
-            />
-
-            <View style={styles.cardBottomRow}>
-              <ThemedText
-                variant="caption"
-                style={[
-                  styles.tabularNum,
-                  { color: palette.accentText, fontWeight: "700" },
-                ]}
-              >
-                {Math.round(item.calories)} kkal
-              </ThemedText>
-              <View
-                style={[
-                  styles.plusCircle,
-                  { backgroundColor: palette.accentSoft },
-                ]}
-              >
-                <PlatformIcon
-                  sf="plus"
-                  material="add"
-                  size={14}
-                  color={palette.accentText}
-                />
-              </View>
-            </View>
-          </Pressable>
-        ))}
-      </ScrollView>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   section: {
-    gap: spacing.xs + 2,
+    gap: 4,
   },
-  headerRow: {
+  grid: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+    flexWrap: "wrap",
+    margin: -5,
   },
-  flexOne: {
+  cell: {
+    width: "33.33%",
+    padding: 5,
+  },
+  tile: {
     flex: 1,
-    minWidth: 0,
-  },
-  toggleWrap: {
-    flexDirection: "row",
-    borderRadius: radius.full,
-    borderWidth: 1,
-    padding: 3,
-    gap: 2,
-  },
-  togglePill: {
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-  },
-  scrollContent: {
-    gap: spacing.sm,
-    paddingRight: spacing.xs,
-  },
-  itemCard: {
-    width: 196,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.sm + 2,
-    gap: spacing.xs + 2,
-    justifyContent: "space-between",
-  },
-  cardTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs + 2,
-  },
-  countBadge: {
+    minHeight: 156,
+    paddingVertical: 10,
     paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radius.full,
-  },
-  cardBottomRow: {
-    flexDirection: "row",
+    borderRadius: radius.lg,
+    borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 2,
+    gap: 4,
   },
-  plusCircle: {
+  small: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+  },
+  check: {
+    position: "absolute",
+    top: 8,
+    right: 8,
     width: 24,
     height: 24,
     borderRadius: radius.full,
+    backgroundColor: ON_HEAD.highlight,
     alignItems: "center",
     justifyContent: "center",
-  },
-  tabularNum: {
-    fontVariant: ["tabular-nums"],
   },
 });

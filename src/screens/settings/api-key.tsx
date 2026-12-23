@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 
 import { Button } from "@/components/button";
+import { Panel } from "@/components/form-controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
+import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
@@ -13,7 +15,6 @@ import {
   openGeminiApiKeyPage,
   saveStoredGeminiApiKey,
 } from "@/services/api-key-storage";
-import { radius, spacing } from "@/theme";
 import { triggerSuccessHaptic } from "@/utils/haptics";
 
 export function SettingsApiKeyScreen() {
@@ -41,7 +42,7 @@ export function SettingsApiKeyScreen() {
   const handleSave = async () => {
     const trimmed = apiKeyInput.trim();
     if (!trimmed) {
-      showToast("Masukkan Gemini API key terlebih dahulu.", "error");
+      showToast("Tempel key terlebih dahulu.", "error");
       return;
     }
     setSavingKey(true);
@@ -50,7 +51,7 @@ export function SettingsApiKeyScreen() {
       triggerSuccessHaptic();
       setSavedApiKey(trimmed);
       setApiKeyInput("");
-      showToast("API key Gemini tersimpan aman.", "success");
+      showToast("API key tersimpan.", "success");
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Gagal menyimpan API key.",
@@ -66,7 +67,7 @@ export function SettingsApiKeyScreen() {
     try {
       await deleteStoredGeminiApiKey();
       setSavedApiKey(null);
-      showToast("API key dihapus dari perangkat.", "info");
+      showToast("API key dihapus.", "info");
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Gagal menghapus API key.",
@@ -78,49 +79,42 @@ export function SettingsApiKeyScreen() {
   };
 
   return (
-    <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-      <SubScreenHeader
-        title="API Key Gemini"
-        subtitle="Untuk analisis foto & teks bebas berbasis AI"
-      />
-
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      <SubScreenHeader title="API key Gemini" />
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        style={styles.flexOne}
         contentContainerStyle={styles.container}
       >
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.rowBetween}>
-            <ThemedText variant="headline">Status Kunci API</ThemedText>
-            <ThemedText
-              variant="caption"
-              style={{
-                color: savedApiKey ? palette.accentText : palette.textSubtle,
-                fontWeight: "700",
-              }}
-            >
-              {savedApiKey ? "Aktif" : "Belum diatur"}
-            </ThemedText>
-          </View>
-
-          <ThemedText variant="caption">
-            {savedApiKey
-              ? `Tersimpan lokal: ${maskApiKey(savedApiKey)} (${Platform.OS === "web" ? "browser" : "perangkat"}).`
-              : "Ambil kunci gratis di Google AI Studio. Tanpa kunci pun pencatatan makanan tetap berjalan otomatis dengan basis data lokal."}
+        <Panel color={savedApiKey ? palette.band : palette.panel}>
+          <ThemedText variant="section">
+            {savedApiKey ? "Aktif" : "Belum diatur"}
           </ThemedText>
-
+          <ThemedText variant="subhead" style={{ color: palette.text }}>
+            {savedApiKey
+              ? `${maskApiKey(savedApiKey)} tersimpan hanya di ${Platform.OS === "web" ? "browser" : "HP"} ini.`
+              : "Foto makanan butuh key. Tulis makanan dan barcode tetap bisa dipakai."}
+          </ThemedText>
+        </Panel>
+        <View style={styles.field}>
+          <Field
+            label={savedApiKey ? "Ganti dengan key baru" : "Key"}
+            value={apiKeyInput}
+            onChangeText={setApiKeyInput}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="Tempel key di sini"
+          />
+        </View>
+        <View style={styles.actions}>
           <Button
-            title="Buka Google AI Studio (Ambil API Key) ↗"
+            title="Simpan key"
+            loading={savingKey}
+            onPress={() => void handleSave()}
+          />
+          <Button
+            title="Ambil key gratis di Google AI Studio"
             variant="secondary"
-            size="sm"
             onPress={() => {
               void openGeminiApiKeyPage().then((ok) => {
                 if (!ok) {
@@ -129,38 +123,10 @@ export function SettingsApiKeyScreen() {
               });
             }}
           />
-
-          <TextInput
-            value={apiKeyInput}
-            onChangeText={setApiKeyInput}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={
-              savedApiKey ? "Tempel key baru untuk mengganti..." : "AIza... atau AQ..."
-            }
-            placeholderTextColor={palette.textSubtle}
-            style={[
-              styles.input,
-              {
-                backgroundColor: palette.surfaceElevated,
-                borderColor: palette.border,
-                color: palette.text,
-              },
-            ]}
-          />
-
-          <Button
-            title="Simpan API Key"
-            loading={savingKey}
-            onPress={() => void handleSave()}
-          />
-
           {savedApiKey ? (
             <Button
-              title="Hapus Key dari Perangkat"
+              title={`Hapus key dari ${Platform.OS === "web" ? "browser" : "HP"}`}
               variant="danger"
-              size="sm"
               disabled={savingKey}
               onPress={() => void handleDelete()}
             />
@@ -172,35 +138,19 @@ export function SettingsApiKeyScreen() {
 }
 
 const styles = StyleSheet.create({
-  screenRoot: {
-    flex: 1,
-  },
-  flexOne: {
+  root: {
     flex: 1,
   },
   container: {
-    padding: spacing.md,
-    gap: spacing.md,
+    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+    gap: 18,
   },
-  card: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  rowBetween: {
+  field: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.sm,
   },
-  input: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    borderCurve: "continuous",
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm + 2,
-    fontSize: 16,
+  actions: {
+    gap: 6,
   },
 });

@@ -25,7 +25,6 @@ export interface MultiRangeTrendSummary {
   avgProteinG: number;
   loggedDaysCount: number;
   onTargetDaysCount: number;
-  bestBucket: ChartBucketPoint | null;
 }
 
 const MONTH_SHORT_ID = [
@@ -42,6 +41,11 @@ const MONTH_SHORT_ID = [
   "Nov",
   "Des",
 ] as const;
+
+function formatDayMonth(dateKey: string): string {
+  const date = parseDateKey(dateKey);
+  return `${date.getDate()}/${date.getMonth() + 1}`;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -119,7 +123,7 @@ export function buildMultiRangeTrendSummary(
       }
       buckets.push({
         key: firstKey,
-        label: `M${weekIdx + 1}`,
+        label: formatDayMonth(firstKey),
         avgCalories: logged > 0 ? Math.round(sumCal / logged) : 0,
         avgProteinG:
           logged > 0 ? Math.round((sumProtein / logged) * 10) / 10 : 0,
@@ -156,11 +160,14 @@ export function buildMultiRangeTrendSummary(
     }
   }
 
+  // Today counts only once it reaches the target, because the day is not over.
   const periodLoggedPoints = dailyPoints.filter(
     (p) =>
       p.dateKey >= startDateKey &&
       p.dateKey <= todayKey &&
-      p.totalCalories > 0
+      p.totalCalories > 0 &&
+      (p.dateKey !== todayKey ||
+        classifyCalendarDay(p.totalCalories, targetCalories) !== "logged")
   );
 
   const loggedDaysCount = periodLoggedPoints.length;
@@ -177,17 +184,6 @@ export function buildMultiRangeTrendSummary(
     (p) => classifyCalendarDay(p.totalCalories, targetCalories) === "on_target"
   ).length;
 
-  const nonEmptyBuckets = buckets.filter((b) => b.avgCalories > 0);
-  const bestBucket =
-    nonEmptyBuckets.length > 0
-      ? nonEmptyBuckets.reduce((best, item) =>
-          Math.abs(item.avgCalories - targetCalories) <
-          Math.abs(best.avgCalories - targetCalories)
-            ? item
-            : best
-        )
-      : null;
-
   return {
     startDateKey,
     buckets,
@@ -199,6 +195,5 @@ export function buildMultiRangeTrendSummary(
         : 0,
     loggedDaysCount,
     onTargetDaysCount,
-    bestBucket,
   };
 }

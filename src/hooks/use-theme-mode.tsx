@@ -21,8 +21,7 @@ interface ThemeContextValue {
 const ThemeModeContext = createContext<ThemeContextValue | null>(null);
 
 export function AppThemeProvider({ children }: { children: React.ReactNode }) {
-  // Night mode is the default character of Swaboga.
-  const [mode, setMode] = useState<ThemeMode>("dark");
+  const [mode, setMode] = useState<ThemeMode>("light");
 
   useEffect(() => {
     let active = true;
@@ -34,7 +33,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
           setMode(saved);
         }
       } catch {
-        // Keep default dark mode if storage isn't ready yet.
+        // Keep the default if storage isn't ready yet.
       }
     })();
     return () => {

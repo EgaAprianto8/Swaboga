@@ -1,458 +1,220 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
-import Svg, { Circle } from "react-native-svg";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/button";
-import { PlatformIcon } from "@/components/platform-icon";
-import {
-  DailyNeedsInteractiveCard,
-  WeightTrackerInteractiveCard,
-} from "@/components/profile-interactive-cards";
-import { ScreenHeader } from "@/components/screen-header";
-import { StickyFooter } from "@/components/sticky-footer";
+import { IconButton } from "@/components/controls";
+import { DailyNeeds } from "@/components/daily-needs";
+import { MenuRow } from "@/components/form-controls";
+import { HeadStatusBar } from "@/components/head-status-bar";
 import { ThemedText } from "@/components/themed-text";
+import { WeightTracker } from "@/components/weight-tracker";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import { useToast } from "@/hooks/use-toast";
-import { radius, spacing } from "@/theme";
-import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
-import {
-  ACTIVITY_OPTIONS,
-  computeBmiSummary,
-  GOAL_OPTIONS,
-} from "@/utils/nutrition";
-import { parseDecimalInput } from "@/utils/number";
+import { ON_HEAD, radius } from "@/theme";
+import { formatNumber } from "@/utils/number";
+import { ACTIVITY_OPTIONS, GOAL_OPTIONS } from "@/utils/nutrition";
+import { describeActiveReminders } from "@/utils/reminders";
 
 export function ProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
-  const { showToast } = useToast();
-  const { profile, weeklyStreak, loggedDates, weightLogs, logWeight } =
-    useSwaboga();
-
-  const [weightInput, setWeightInput] = useState(
-    profile ? String(profile.weightKg) : ""
-  );
-  const [savingWeight, setSavingWeight] = useState(false);
-  const [weightFeedback, setWeightFeedback] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (profile) {
-      setWeightInput(String(profile.weightKg));
-    }
-  }, [profile]);
-
-  const cardSurfaceStyle = {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-  };
-
-  const inputSurfaceStyle = {
-    backgroundColor: palette.surfaceElevated,
-    borderColor: palette.border,
-    color: palette.text,
-  };
+  const { profile, weeklyStreak, loggedDates, reminderSettings } = useSwaboga();
 
   if (!profile) {
     return (
-      <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-        <ScreenHeader title="Profil" subtitle="Target Nutrisi & Preferensi" />
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          style={styles.scroll}
-          contentContainerStyle={styles.container}
-        >
-          <View style={[styles.card, cardSurfaceStyle]}>
-            <ThemedText variant="headline">Profil Belum Dibuat</ThemedText>
-            <ThemedText variant="subhead">
-              Lengkapi data tubuh Anda untuk menghitung kebutuhan kalori dan
-              makro harian.
-            </ThemedText>
-          </View>
-        </ScrollView>
-
-        <StickyFooter insideTabs>
-          <Button
-            title="Buat Profil Sekarang"
-            size="lg"
-            onPress={() => router.push("/onboarding")}
-          />
-        </StickyFooter>
+      <View style={[styles.empty, { backgroundColor: palette.bg }]}>
+        <ThemedText variant="section">Profil belum diisi</ThemedText>
+        <ThemedText variant="subhead">
+          Isi data tubuh untuk menghitung target kalori harian.
+        </ThemedText>
+        <Button
+          title="Isi profil"
+          onPress={() => router.push("/onboarding")}
+        />
       </View>
     );
   }
 
-  const activityOption = ACTIVITY_OPTIONS.find(
-    (item) => item.value === profile.activityLevel
-  );
-  const activityLabel = activityOption?.label ?? profile.activityLevel;
-  const goalOption = GOAL_OPTIONS.find((item) => item.value === profile.goal);
-  const goalLabel = goalOption?.label ?? profile.goal;
-  const bmiSummary = computeBmiSummary(profile.weightKg, profile.heightCm);
-
-  const handleQuickWeightSave = async () => {
-    const parsed = parseDecimalInput(weightInput);
-    if (!Number.isFinite(parsed) || parsed < 30 || parsed > 250) {
-      setWeightFeedback("Masukkan berat antara 30 hingga 250 kg.");
-      return;
-    }
-
-    setSavingWeight(true);
-    setWeightFeedback(null);
-    try {
-      await logWeight(parsed);
-      triggerSuccessHaptic();
-      setWeightFeedback(`Berat diperbarui menjadi ${parsed} kg.`);
-      showToast(`Berat diperbarui menjadi ${parsed} kg.`);
-    } catch (err) {
-      setWeightFeedback(
-        err instanceof Error ? err.message : "Gagal menyimpan berat badan."
-      );
-    } finally {
-      setSavingWeight(false);
-    }
-  };
-
-  const avatarInitial =
-    profile.name.trim().slice(0, 1).toUpperCase() || "K";
-  const ringRatio = Math.min(1, Math.max(0.25, weeklyStreak > 0 ? 0.85 : 0.45));
-  const ringRadius = 24;
-  const ringCircumference = 2 * Math.PI * ringRadius;
+  const facts = [
+    {
+      label: "Tujuan",
+      value: GOAL_OPTIONS.find((item) => item.value === profile.goal)?.label,
+    },
+    {
+      label: "Aktivitas",
+      value: ACTIVITY_OPTIONS.find(
+        (item) => item.value === profile.activityLevel
+      )?.label,
+    },
+    { label: "Konsistensi", value: `${weeklyStreak} minggu` },
+  ];
 
   return (
-    <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-      <ScreenHeader
-        title="Profil"
-        subtitle={`${profile.name} · Target & Preferensi`}
-      />
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        style={styles.scroll}
-        contentContainerStyle={styles.container}
-      >
-        <View style={[styles.card, cardSurfaceStyle]}>
-          <View style={styles.identityRow}>
-            <View style={styles.avatarRingWrap}>
-              <Svg width={56} height={56} viewBox="0 0 56 56">
-                <Circle
-                  cx={28}
-                  cy={28}
-                  r={ringRadius}
-                  stroke={palette.track}
-                  strokeWidth={3.5}
-                  fill={palette.surfaceElevated}
-                />
-                <Circle
-                  cx={28}
-                  cy={28}
-                  r={ringRadius}
-                  stroke={palette.accent}
-                  strokeWidth={3.5}
-                  strokeLinecap="round"
-                  strokeDasharray={`${ringCircumference} ${ringCircumference}`}
-                  strokeDashoffset={ringCircumference * (1 - ringRatio)}
-                  transform="rotate(-90 28 28)"
-                  fill="none"
-                />
-              </Svg>
-              <View style={styles.avatarInitialOverlay} pointerEvents="none">
-                <ThemedText
-                  variant="title"
-                  style={{ color: palette.accentText, fontWeight: "700" }}
-                >
-                  {avatarInitial}
-                </ThemedText>
-              </View>
-            </View>
-
-            <View style={styles.flexOne}>
-              <View style={styles.identityTopLine}>
-                <ThemedText variant="title" numberOfLines={1}>
-                  {profile.name}
-                </ThemedText>
-                <View
-                  style={[
-                    styles.bmiPill,
-                    { backgroundColor: palette.surfaceElevated },
-                  ]}
-                >
-                  <ThemedText
-                    variant="caption"
-                    style={[
-                      styles.tabularNum,
-                      { color: palette.protein, fontWeight: "700" },
-                    ]}
-                  >
-                    IMT {bmiSummary.bmi} · {bmiSummary.label}
-                  </ThemedText>
-                </View>
-              </View>
-              <ThemedText variant="subhead" style={styles.tabularNum}>
-                {profile.gender === "male" ? "Pria" : "Wanita"} · {profile.age}{" "}
-                th · {profile.heightCm} cm · {profile.weightKg} kg
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      <HeadStatusBar />
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <View
+          style={[
+            styles.head,
+            { backgroundColor: palette.head, paddingTop: insets.top + 10 },
+          ]}
+        >
+          {/* Continues the header colour when the page is pulled down. */}
+          <View
+            style={[styles.overscroll, { backgroundColor: palette.head }]}
+          />
+          <View style={styles.titleRow}>
+            <ThemedText
+              variant="section"
+              accessibilityRole="header"
+              style={{ color: ON_HEAD.text }}
+            >
+              Profil
+            </ThemedText>
+            <IconButton
+              icon="sliders"
+              label="Pengaturan"
+              color={ON_HEAD.text}
+              onPress={() => router.push("/settings")}
+              style={styles.edge}
+            />
+          </View>
+          <View style={styles.identity}>
+            <View style={styles.avatar}>
+              <ThemedText style={styles.initial}>
+                {profile.name.trim().slice(0, 1).toUpperCase() || "K"}
               </ThemedText>
             </View>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Edit Profil Diri"
-              hitSlop={8}
-              onPress={() => {
-                triggerSelectionHaptic();
-                router.push("/edit-profile");
-              }}
-              style={({ pressed }) => [
-                styles.editProfileBtn,
-                pressed && styles.pressed,
-              ]}
-            >
-              <PlatformIcon
-                sf="pencil"
-                material="edit"
-                size={18}
-                color={palette.textMuted}
-              />
-            </Pressable>
-          </View>
-
-          {/* Compact 3-Tile Profile Summary (read-only; tap top-right pencil to edit) */}
-          <View style={styles.metricTileRow}>
-            {(
-              [
-                {
-                  key: "goal",
-                  title: "Target",
-                  value: `${profile.targetWeightKg} kg`,
-                  sub: goalLabel,
-                  color: palette.accentText,
-                  sf: "target" as const,
-                  material: "flag" as const,
-                },
-                {
-                  key: "activity",
-                  title: "Aktivitas",
-                  value: `${activityOption?.multiplier ?? 1.2}x`,
-                  sub: activityLabel,
-                  color: palette.protein,
-                  sf: "figure.walk" as const,
-                  material: "directions-run" as const,
-                },
-                {
-                  key: "streak",
-                  title: "Konsistensi",
-                  value: `${weeklyStreak} minggu`,
-                  sub: `${loggedDates.length} hari`,
-                  color: palette.streak,
-                  sf: "flame.fill" as const,
-                  material: "local-fire-department" as const,
-                },
-              ] as const
-            ).map((tile) => (
-              <View
-                key={tile.key}
-                style={[
-                  styles.metricTile,
-                  {
-                    backgroundColor: palette.surfaceElevated,
-                    borderColor: palette.border,
-                  },
-                ]}
+            <View style={styles.flexOne}>
+              <ThemedText
+                variant="title"
+                numberOfLines={1}
+                style={{ color: ON_HEAD.text }}
               >
-                <View style={styles.tileHeader}>
-                  <PlatformIcon
-                    sf={tile.sf}
-                    material={tile.material}
-                    size={13}
-                    color={tile.color}
-                  />
-                  <ThemedText variant="caption">{tile.title}</ThemedText>
-                </View>
-                <ThemedText
-                  variant="subhead"
-                  style={[
-                    styles.tabularNum,
-                    { fontWeight: "700", color: tile.color },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {tile.value}
+                {profile.name}
+              </ThemedText>
+              <ThemedText variant="subhead" style={{ color: ON_HEAD.muted }}>
+                {profile.gender === "male" ? "Pria" : "Wanita"}, {profile.age}{" "}
+                tahun, {formatNumber(profile.heightCm, 1)} cm
+              </ThemedText>
+            </View>
+            <Button
+              title="Ubah"
+              variant="highlight"
+              size="sm"
+              onPress={() => router.push("/edit-profile")}
+            />
+          </View>
+          <View style={styles.facts}>
+            {facts.map((fact) => (
+              <View key={fact.label} style={styles.flexOne}>
+                <ThemedText variant="caption" style={{ color: ON_HEAD.muted }}>
+                  {fact.label}
                 </ThemedText>
-                <ThemedText variant="caption" numberOfLines={1}>
-                  {tile.sub}
+                <ThemedText
+                  style={{ color: ON_HEAD.text, fontWeight: "700" }}
+                >
+                  {fact.value}
                 </ThemedText>
               </View>
             ))}
           </View>
         </View>
 
-        <DailyNeedsInteractiveCard profile={profile} />
-
-        <WeightTrackerInteractiveCard
-          profile={profile}
-          weightLogs={weightLogs}
-          weightInput={weightInput}
-          onChangeWeightInput={setWeightInput}
-          savingWeight={savingWeight}
-          weightFeedback={weightFeedback}
-          onSaveWeight={() => void handleQuickWeightSave()}
-        />
+        <View style={styles.body}>
+          <WeightTracker profile={profile} />
+          <DailyNeeds profile={profile} />
+          <View>
+            <MenuRow
+              icon="chart"
+              title="Riwayat"
+              status={`${formatNumber(loggedDates.length)} hari tercatat`}
+              onPress={() => router.push("/calendar")}
+            />
+            <MenuRow
+              icon="bell"
+              title="Pengingat makan"
+              status={describeActiveReminders(reminderSettings)}
+              onPress={() => router.push("/settings-reminders")}
+            />
+            <MenuRow
+              icon="sliders"
+              title="Pengaturan"
+              status="API key, widget, tampilan"
+              onPress={() => router.push("/settings")}
+            />
+          </View>
+        </View>
       </ScrollView>
     </View>
   );
 }
 
-function InfoRow({
-  label,
-  value,
-  highlight,
-  last = false,
-}: {
-  label: string;
-  value: string;
-  highlight?: string;
-  last?: boolean;
-}) {
-  const { palette } = useAppTheme();
-
-  return (
-    <View
-      style={[
-        styles.infoRow,
-        !last && {
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: palette.separator,
-        },
-      ]}
-    >
-      <ThemedText variant="body">{label}</ThemedText>
-      <ThemedText
-        variant="headline"
-        style={[styles.tabularNum, highlight ? { color: highlight } : undefined]}
-      >
-        {value}
-      </ThemedText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  screenRoot: {
+  root: {
     flex: 1,
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    padding: spacing.md,
-    gap: spacing.md,
-    paddingBottom: spacing.xl,
-  },
-  card: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  identityRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  avatarRingWrap: {
-    width: 56,
-    height: 56,
-    position: "relative",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarInitialOverlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  identityTopLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: spacing.xs + 2,
-  },
-  bmiPill: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radius.full,
-  },
-  metricTileRow: {
-    flexDirection: "row",
-    gap: spacing.xs + 2,
-  },
-  metricTile: {
-    flex: 1,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.sm,
-    gap: 2,
-  },
-  tileHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  editProfileBtn: {
-    alignSelf: "flex-start",
-    padding: 6,
-    borderRadius: radius.full,
-  },
-  pressed: {
-    opacity: 0.76,
-  },
-  rowBetween: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  statusBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-    borderWidth: 1,
-  },
-  infoRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: spacing.sm,
-  },
-  tabularNum: {
-    fontVariant: ["tabular-nums"],
-  },
-  weightFormRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    alignItems: "center",
   },
   flexOne: {
     flex: 1,
+    minWidth: 0,
   },
-  input: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    borderCurve: "continuous",
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm + 2,
-    fontSize: 16,
+  empty: {
+    flex: 1,
+    padding: 24,
+    justifyContent: "center",
+    gap: 14,
+  },
+  overscroll: {
+    position: "absolute",
+    top: -400,
+    left: 0,
+    right: 0,
+    height: 400,
+  },
+  head: {
+    paddingHorizontal: 20,
+    paddingBottom: 22,
+  },
+  titleRow: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  edge: {
+    marginRight: -10,
+  },
+  identity: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+  },
+  avatar: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.full,
+    backgroundColor: ON_HEAD.highlight,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  initial: {
+    color: ON_HEAD.onHighlight,
+    fontSize: 32,
+    lineHeight: 40,
+    fontWeight: "800",
+  },
+  facts: {
+    marginTop: 20,
+    flexDirection: "row",
+    gap: 10,
+  },
+  body: {
+    paddingTop: 18,
+    paddingHorizontal: 20,
+    paddingBottom: 28,
+    gap: 26,
   },
 });

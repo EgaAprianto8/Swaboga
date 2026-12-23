@@ -91,19 +91,3 @@ export function parseMealParamOrDefault(
   }
   return inferDefaultMealType(now);
 }
-
-const MEAL_CYCLE_ORDER: readonly MealType[] = [
-  "breakfast",
-  "lunch",
-  "dinner",
-  "snack",
-];
-
-/** Steps one slot left (-1) or right (+1) across the daily meal cycle. */
-export function stepMealType(current: MealType, direction: -1 | 1): MealType {
-  const idx = MEAL_CYCLE_ORDER.indexOf(current);
-  const safeIdx = idx >= 0 ? idx : 0;
-  const nextIdx =
-    (safeIdx + direction + MEAL_CYCLE_ORDER.length) % MEAL_CYCLE_ORDER.length;
-  return MEAL_CYCLE_ORDER[nextIdx];
-}

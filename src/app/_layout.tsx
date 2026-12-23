@@ -1,3 +1,8 @@
+import { PlusJakartaSans_500Medium } from "@expo-google-fonts/plus-jakarta-sans/500Medium";
+import { PlusJakartaSans_600SemiBold } from "@expo-google-fonts/plus-jakarta-sans/600SemiBold";
+import { PlusJakartaSans_700Bold } from "@expo-google-fonts/plus-jakarta-sans/700Bold";
+import { PlusJakartaSans_800ExtraBold } from "@expo-google-fonts/plus-jakarta-sans/800ExtraBold";
+import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import {
   DarkTheme,
@@ -62,28 +67,28 @@ function RootNavigator() {
             <Stack.Screen
               name="onboarding"
               options={{
-                title: "Profil & Target Kalori",
+                title: "Profil dan target",
                 headerShown: false,
               }}
             />
             <Stack.Screen
               name="edit-profile"
               options={{
-                title: "Edit Profil Diri",
+                title: "Ubah profil",
                 headerShown: false,
               }}
             />
             <Stack.Screen
               name="add-food"
               options={{
-                title: "Catat Makanan",
+                title: "Catat makanan",
                 headerShown: false,
               }}
             />
             <Stack.Screen
               name="barcode-scanner"
               options={{
-                title: "Scan Barcode",
+                title: "Scan barcode",
                 headerShown: false,
                 presentation: "modal",
               }}
@@ -91,7 +96,7 @@ function RootNavigator() {
             <Stack.Screen
               name="food-scanner"
               options={{
-                title: "Pindai Makanan",
+                title: "Pindai makanan",
                 headerShown: false,
                 presentation: "modal",
               }}
@@ -99,14 +104,14 @@ function RootNavigator() {
             <Stack.Screen
               name="food-journal"
               options={{
-                title: "Jurnal Makan",
+                title: "Jurnal makan",
                 headerShown: false,
               }}
             />
             <Stack.Screen
               name="reminders"
               options={{
-                title: "Pengingat Makan",
+                title: "Pengingat makan",
                 headerShown: false,
                 presentation: "modal",
               }}
@@ -121,21 +126,21 @@ function RootNavigator() {
             <Stack.Screen
               name="settings-api-key"
               options={{
-                title: "API Key Gemini",
+                title: "API key Gemini",
                 headerShown: false,
               }}
             />
             <Stack.Screen
               name="settings-widget"
               options={{
-                title: "Widget Layar Utama",
+                title: "Widget layar utama",
                 headerShown: false,
               }}
             />
             <Stack.Screen
               name="settings-reminders"
               options={{
-                title: "Pengingat Makan",
+                title: "Pengingat makan",
                 headerShown: false,
               }}
             />
@@ -169,6 +174,16 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
+  // The system font takes over when the app font cannot be loaded.
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <AppThemeProvider>
       <RootNavigator />

@@ -1,7 +1,12 @@
-import { Text, TextProps } from "react-native";
+import {
+  StyleSheet,
+  Text,
+  type TextProps,
+  type TextStyle,
+} from "react-native";
 
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import { type } from "@/theme";
+import { fontFamilyForWeight, type } from "@/theme";
 
 export function ThemedText({
   variant = "body",
@@ -13,11 +18,29 @@ export function ThemedText({
     variant === "subhead" || variant === "caption"
       ? palette.textMuted
       : palette.text;
+  const { fontWeight, ...flat } = {
+    ...type[variant],
+    color: defaultColor,
+    ...StyleSheet.flatten(style),
+  } as TextStyle;
+  const lineHeight = Number(flat.lineHeight);
 
   return (
     <Text
-      style={[type[variant], { color: defaultColor }, style]}
+      style={[
+        styles.base,
+        flat,
+        // A size set by the caller must not keep the variant's line height.
+        Number(flat.fontSize) > lineHeight * 0.9 && { lineHeight: undefined },
+        { fontFamily: fontFamilyForWeight(fontWeight) },
+      ]}
       {...props}
     />
   );
 }
+
+const styles = StyleSheet.create({
+  base: {
+    fontVariant: ["tabular-nums"],
+  },
+});

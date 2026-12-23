@@ -164,7 +164,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       ] = await Promise.all([
         repository.getProfile(),
         repository.getFoodLogsByDate(dateKey),
-        repository.getRecentAndFrequentFoods(5),
+        repository.getRecentAndFrequentFoods(6),
         repository.getWaterByDate(dateKey),
         repository.getRecentTrends(trendKeys),
         repository.getAllLoggedDates(),

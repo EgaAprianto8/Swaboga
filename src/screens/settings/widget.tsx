@@ -1,14 +1,18 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
+import { Button } from "@/components/button";
+import {
+  LabeledControl,
+  Segmented,
+  type SegmentOption,
+} from "@/components/controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { SwabogaInteractiveWidgetCard } from "@/components/swaboga-widget-preview";
-import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
-import { radius, spacing } from "@/theme";
 import { triggerSelectionHaptic } from "@/utils/haptics";
 import type {
   SwabogaWidgetSnapshot,
@@ -18,6 +22,19 @@ import type {
 
 type PhasePreviewOption = "auto" | WidgetDayPhase;
 type CaloriePreviewOption = "real" | Exclude<WidgetCalorieState, "on_target">;
+
+const PHASE_OPTIONS: readonly SegmentOption<PhasePreviewOption>[] = [
+  { value: "auto", label: "Otomatis" },
+  { value: "pagi", label: "Pagi" },
+  { value: "siang", label: "Siang" },
+  { value: "malam", label: "Malam" },
+];
+const CALORIE_OPTIONS: readonly SegmentOption<CaloriePreviewOption>[] = [
+  { value: "real", label: "Asli" },
+  { value: "empty", label: "Kosong" },
+  { value: "under", label: "Kurang" },
+  { value: "over", label: "Lebih" },
+];
 
 export function SettingsWidgetScreen() {
   const router = useRouter();
@@ -82,183 +99,54 @@ export function SettingsWidgetScreen() {
   }, [caloriePreview, phasePreview, widgetSnapshot]);
 
   return (
-    <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-      <SubScreenHeader
-        title="Widget Layar Utama"
-        subtitle="Pratinjau suasana waktu & kondisi kalori"
-      />
-
-      <ScrollView
-        style={styles.flexOne}
-        contentContainerStyle={styles.container}
-      >
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.rowBetween}>
-            <ThemedText variant="headline">Tampilan Widget</ThemedText>
-            <Pressable
-              onPress={() => {
-                triggerSelectionHaptic();
-                const synced = syncWidgetNow();
-                showToast(
-                  synced ? "Widget diperbarui." : "Pratinjau widget disegarkan.",
-                  "info"
-                );
-              }}
-              style={({ pressed }) => [pressed && styles.pressed]}
-            >
-              <ThemedText
-                variant="caption"
-                style={{ color: palette.accentText, fontWeight: "700" }}
-              >
-                Segarkan
-              </ThemedText>
-            </Pressable>
-          </View>
-
-          <SwabogaInteractiveWidgetCard
-            snapshot={previewWidgetSnapshot}
-            onPress={() => {
-              triggerSelectionHaptic();
-              router.push("/log-meal");
-            }}
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      <SubScreenHeader title="Widget layar utama" />
+      <ScrollView contentContainerStyle={styles.container}>
+        <SwabogaInteractiveWidgetCard
+          snapshot={previewWidgetSnapshot}
+          onPress={() => {
+            triggerSelectionHaptic();
+            router.push("/log-meal");
+          }}
+        />
+        <LabeledControl label="Waktu">
+          <Segmented
+            options={PHASE_OPTIONS}
+            value={phasePreview}
+            onChange={setPhasePreview}
           />
-
-          <View style={styles.controlsGroup}>
-            <View style={styles.chipWrap}>
-              {(
-                [
-                  { value: "auto", label: "Otomatis" },
-                  { value: "pagi", label: "Pagi" },
-                  { value: "siang", label: "Siang" },
-                  { value: "malam", label: "Malam" },
-                ] as const
-              ).map((opt) => {
-                const active = phasePreview === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      setPhasePreview(opt.value);
-                    }}
-                    style={[
-                      styles.filterChip,
-                      {
-                        backgroundColor: active
-                          ? palette.text
-                          : palette.surfaceElevated,
-                        borderColor: active ? palette.text : palette.border,
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="caption"
-                      style={{
-                        color: active ? palette.bg : palette.textMuted,
-                        fontWeight: "600",
-                      }}
-                    >
-                      {opt.label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.chipWrap}>
-              {(
-                [
-                  { value: "real", label: "Data Asli" },
-                  { value: "empty", label: "Belum Catat" },
-                  { value: "under", label: "Kurang" },
-                  { value: "over", label: "Berlebih" },
-                ] as const
-              ).map((opt) => {
-                const active = caloriePreview === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      setCaloriePreview(opt.value);
-                    }}
-                    style={[
-                      styles.filterChip,
-                      {
-                        backgroundColor: active
-                          ? palette.surfaceElevated
-                          : palette.bg,
-                        borderColor: active ? palette.water : palette.border,
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      variant="caption"
-                      style={{
-                        color: active ? palette.water : palette.textMuted,
-                        fontWeight: active ? "700" : "500",
-                      }}
-                    >
-                      {opt.label}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </View>
+        </LabeledControl>
+        <LabeledControl label="Kondisi kalori">
+          <Segmented
+            options={CALORIE_OPTIONS}
+            value={caloriePreview}
+            onChange={setCaloriePreview}
+          />
+        </LabeledControl>
+        <Button
+          title="Perbarui widget"
+          onPress={() => {
+            triggerSelectionHaptic();
+            const synced = syncWidgetNow();
+            showToast(
+              synced ? "Widget diperbarui." : "Widget tidak ada di perangkat ini.",
+              "info"
+            );
+          }}
+        />
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screenRoot: {
-    flex: 1,
-  },
-  flexOne: {
+  root: {
     flex: 1,
   },
   container: {
-    padding: spacing.md,
-    gap: spacing.md,
-  },
-  card: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm + 4,
-  },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  controlsGroup: {
-    gap: spacing.xs + 2,
-  },
-  chipWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.xs + 2,
-  },
-  filterChip: {
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 6,
-    borderRadius: radius.full,
-    borderWidth: 1,
-  },
-  pressed: {
-    opacity: 0.72,
+    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+    gap: 16,
   },
 });

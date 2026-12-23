@@ -1,5 +1,4 @@
 import { Redirect, useRouter } from "expo-router";
-import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,36 +6,35 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/button";
 import { CalorieRing } from "@/components/calorie-ring";
-import { HydrationCustomModal } from "@/components/hydration-custom-modal";
-import { PlatformIcon } from "@/components/platform-icon";
-import { ProgressBar } from "@/components/progress-bar";
-import { ScreenHeader } from "@/components/screen-header";
-import { SwabogaSlimMealWidgetCard } from "@/components/swaboga-widget-preview";
+import { IconButton, SectionTitle, TextLink } from "@/components/controls";
+import { DayRing } from "@/components/day-ring";
+import { HeadStatusBar } from "@/components/head-status-bar";
+import { KaloopLogo } from "@/components/kaloop-logo";
+import { MealJournal } from "@/components/meal-journal";
 import { ThemedText } from "@/components/themed-text";
+import { WaterCard } from "@/components/water-card";
 import { useCurrentTime } from "@/hooks/use-current-time";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import { useToast } from "@/hooks/use-toast";
-import { radius, spacing } from "@/theme";
+import { ON_HEAD, radius } from "@/theme";
 import {
   formatDisplayDate,
   formatShortWeekday,
   getRecentDateKeys,
   parseDateKey,
-  shiftDateKey,
   toLocalDateKey,
 } from "@/utils/date";
 import { triggerSelectionHaptic } from "@/utils/haptics";
-import { inferDefaultMealType } from "@/utils/my-foods";
-import { inferWidgetDayPhase } from "@/widgets/swaboga-widget-mapper";
+import { formatNumber } from "@/utils/number";
 
 export function DashboardScreen() {
   const router = useRouter();
-  const { isDark, palette } = useAppTheme();
-  const { showToast } = useToast();
+  const insets = useSafeAreaInsets();
+  const { isDark, palette, toggleTheme } = useAppTheme();
   const {
     status,
     errorMessage,
@@ -44,46 +42,27 @@ export function DashboardScreen() {
     selectedDate,
     setSelectedDate,
     foodLogs,
-    waterMl,
     summary,
-    loggedDates,
+    recentTrends,
+    pendingReminderCount,
     refresh,
-    adjustWater,
   } = useSwaboga();
-  const [showHydrationModal, setShowHydrationModal] = useState(false);
   const now = useCurrentTime();
 
-  if (status === "loading") {
+  if (status !== "ready") {
     return (
-      <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-        <ScreenHeader
-          title="Kaloop"
-          subtitle="Memuat catatan..."
-          showBrandMark
-        />
-        <View style={styles.centerState}>
+      <View style={[styles.centerState, { backgroundColor: palette.bg }]}>
+        {status === "loading" ? (
           <ActivityIndicator size="large" color={palette.accent} />
-          <ThemedText variant="subhead">Menyiapkan data asupan...</ThemedText>
-        </View>
-      </View>
-    );
-  }
-
-  if (status === "error") {
-    return (
-      <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-        <ScreenHeader
-          title="Kaloop"
-          subtitle="Terjadi kendala"
-          showBrandMark
-        />
-        <View style={styles.centerState}>
-          <ThemedText variant="headline">Gagal Membuka Data</ThemedText>
-          <ThemedText variant="subhead" style={styles.centeredText}>
-            {errorMessage ?? "Terjadi kesalahan saat membaca database lokal."}
-          </ThemedText>
-          <Button title="Coba Lagi" onPress={() => void refresh()} />
-        </View>
+        ) : (
+          <>
+            <ThemedText variant="section">Data tidak bisa dibuka</ThemedText>
+            <ThemedText variant="subhead" style={styles.centeredText}>
+              {errorMessage ?? "Database di HP ini gagal dibaca."}
+            </ThemedText>
+            <Button title="Coba lagi" onPress={() => void refresh()} />
+          </>
+        )}
       </View>
     );
   }
@@ -93,710 +72,265 @@ export function DashboardScreen() {
   }
 
   const todayKey = toLocalDateKey(now);
-  const weekStripKeys = getRecentDateKeys(todayKey, 7);
-  const loggedDateSet = new Set(loggedDates);
-
-  const selectDate = (dateKey: string) => {
-    triggerSelectionHaptic();
-    setSelectedDate(dateKey);
-  };
-
-  const handleWaterAdjust = (deltaMl: number, customMessage?: string) => {
-    triggerSelectionHaptic();
-    void adjustWater(deltaMl);
-    if (customMessage) {
-      showToast(customMessage, "info");
-      return;
-    }
-    showToast(
-      deltaMl > 0
-        ? `Air minum +${deltaMl} ml`
-        : `Air minum -${Math.abs(deltaMl)} ml`,
-      "info"
-    );
-  };
-
-  const currentMealSlot = inferDefaultMealType(now);
-  const currentDayPhase = inferWidgetDayPhase(now);
-  const waterPct = Math.round(
-    (waterMl / Math.max(1, profile.dailyWaterMl)) * 100
+  const caloriesByDate = new Map(
+    recentTrends.map((point) => [point.dateKey, point.totalCalories])
   );
-  const waterTargetGlasses = Math.max(
-    1,
-    Math.round(profile.dailyWaterMl / 250)
-  );
-  const ambientOpacity = isDark ? 0.08 : 0.06;
+  const macros = [
+    {
+      label: "Protein",
+      value: summary.totalProteinG,
+      target: profile.targetProteinG,
+      color: ON_HEAD.protein,
+    },
+    {
+      label: "Karbo",
+      value: summary.totalCarbsG,
+      target: profile.targetCarbsG,
+      color: ON_HEAD.carbs,
+    },
+    {
+      label: "Lemak",
+      value: summary.totalFatG,
+      target: profile.targetFatG,
+      color: ON_HEAD.fat,
+    },
+  ];
 
   return (
-    <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-      {/* Subtle Ambient Depth Orbs */}
-      <View pointerEvents="none" style={styles.ambientLayer}>
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      <HeadStatusBar />
+      <ScrollView>
         <View
           style={[
-            styles.ambientOrbTop,
-            { backgroundColor: palette.accent, opacity: ambientOpacity },
-          ]}
-        />
-        <View
-          style={[
-            styles.ambientOrbMid,
-            { backgroundColor: palette.protein, opacity: ambientOpacity * 0.7 },
-          ]}
-        />
-      </View>
-
-      <ScreenHeader title="Kaloop" showBrandMark />
-
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.container}
-      >
-        {/* 7-Day Interactive Strip */}
-        <View
-          style={[
-            styles.dateCard,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
+            styles.head,
+            { backgroundColor: palette.head, paddingTop: insets.top + 10 },
           ]}
         >
-          <View style={styles.dateHeaderRow}>
-            <Pressable
-              accessibilityLabel="Hari sebelumnya"
-              onPress={() => selectDate(shiftDateKey(selectedDate, -1))}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                { backgroundColor: palette.surfaceElevated },
-                pressed && styles.btnPressed,
-              ]}
+          {/* Continues the header colour when the page is pulled down. */}
+          <View
+            style={[styles.overscroll, { backgroundColor: palette.head }]}
+          />
+          <View style={styles.titleRow}>
+            <KaloopLogo size={28} color={ON_HEAD.highlight} />
+            <ThemedText
+              variant="section"
+              accessibilityRole="header"
+              style={styles.dateTitle}
+              onPress={() => setSelectedDate(todayKey)}
             >
-              <PlatformIcon
-                sf="chevron.left"
-                material="chevron-left"
-                size={18}
+              {formatDisplayDate(selectedDate, todayKey)}
+            </ThemedText>
+            <IconButton
+              icon={isDark ? "sun" : "moon"}
+              label={isDark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
+              color={ON_HEAD.text}
+              onPress={toggleTheme}
+            />
+            <View>
+              <IconButton
+                icon="sliders"
+                label={
+                  pendingReminderCount > 0
+                    ? `Pengaturan, ${pendingReminderCount} pengingat menunggu`
+                    : "Pengaturan"
+                }
+                color={ON_HEAD.text}
+                onPress={() => router.push("/settings")}
               />
-            </Pressable>
-
-            <Pressable
-              onPress={() => selectDate(todayKey)}
-              style={styles.dateTitleWrap}
-            >
-              <ThemedText variant="headline">
-                {formatDisplayDate(selectedDate, todayKey)}
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityLabel="Hari berikutnya"
-              onPress={() => selectDate(shiftDateKey(selectedDate, 1))}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                { backgroundColor: palette.surfaceElevated },
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <PlatformIcon
-                sf="chevron.right"
-                material="chevron-right"
-                size={18}
-              />
-            </Pressable>
-          </View>
-
-          <View style={styles.weekStrip}>
-            {weekStripKeys.map((dayKey) => {
-              const isSelected = dayKey === selectedDate;
-              const hasLog = loggedDateSet.has(dayKey);
-              const dayNum = parseDateKey(dayKey).getDate();
-
-              return (
-                <Pressable
-                  key={dayKey}
-                  onPress={() => selectDate(dayKey)}
-                  style={[
-                    styles.dayPill,
-                    isSelected
-                      ? { backgroundColor: palette.accent }
-                      : { backgroundColor: palette.surfaceElevated },
-                  ]}
-                >
-                  <ThemedText
-                    variant="caption"
-                    style={{
-                      fontSize: 11,
-                      color: isSelected ? palette.onTint : palette.textMuted,
-                    }}
-                  >
-                    {formatShortWeekday(dayKey)}
-                  </ThemedText>
-                  <ThemedText
-                    variant="subhead"
-                    style={[
-                      styles.tabularNum,
-                      {
-                        fontWeight: "700",
-                        color: isSelected ? palette.onTint : palette.text,
-                      },
-                    ]}
-                  >
-                    {dayNum}
-                  </ThemedText>
-                  <View
-                    style={[
-                      styles.dayDot,
-                      {
-                        backgroundColor: isSelected
-                          ? palette.onTint
-                          : hasLog
-                            ? palette.accent
-                            : "transparent",
-                      },
-                    ]}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Bento Telemetry Card: Calorie Ring + Macro Pills */}
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.ringRow}>
-            <View style={styles.sideStat}>
-              <View style={styles.statIconLabel}>
-                <PlatformIcon
-                  sf="flag.fill"
-                  material="flag"
-                  size={13}
-                  color={palette.textMuted}
-                />
-                <ThemedText variant="caption">Target</ThemedText>
-              </View>
-              <ThemedText variant="title" style={styles.tabularNum}>
-                {profile.dailyCalories}
-              </ThemedText>
-              <ThemedText variant="caption">kkal</ThemedText>
+              {pendingReminderCount > 0 ? (
+                <View pointerEvents="none" style={styles.reminderDot} />
+              ) : null}
             </View>
+          </View>
 
+          <View style={styles.week}>
+            {getRecentDateKeys(todayKey, 7).map((dateKey) => (
+              <Pressable
+                key={dateKey}
+                accessibilityRole="button"
+                accessibilityState={{ selected: dateKey === selectedDate }}
+                accessibilityLabel={`${formatDisplayDate(dateKey, todayKey)}, ${formatNumber(caloriesByDate.get(dateKey) ?? 0)} kkal`}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setSelectedDate(dateKey);
+                }}
+                style={styles.day}
+              >
+                <DayRing
+                  weekday={formatShortWeekday(dateKey)}
+                  dayNumber={parseDateKey(dateKey).getDate()}
+                  ratio={
+                    (caloriesByDate.get(dateKey) ?? 0) / profile.dailyCalories
+                  }
+                  selected={dateKey === selectedDate}
+                />
+              </Pressable>
+            ))}
+          </View>
+
+          <View style={styles.ringRow}>
             <CalorieRing
               consumed={summary.totalCalories}
               target={profile.dailyCalories}
-              size={160}
-              strokeWidth={12}
+              proteinG={summary.totalProteinG}
+              carbsG={summary.totalCarbsG}
+              fatG={summary.totalFatG}
             />
+            <View style={styles.macros}>
+              {macros.map((macro) => (
+                <View key={macro.label} style={styles.macro}>
+                  <View style={styles.macroLabel}>
+                    <View
+                      style={[styles.swatch, { backgroundColor: macro.color }]}
+                    />
+                    <ThemedText variant="subhead" style={styles.macroName}>
+                      {macro.label}
+                    </ThemedText>
+                  </View>
+                  <ThemedText variant="caption" style={{ color: ON_HEAD.muted }}>
+                    <ThemedText variant="headline" style={{ color: ON_HEAD.text }}>
+                      {formatNumber(Math.round(macro.value))}
+                    </ThemedText>{" "}
+                    dari {macro.target} g
+                  </ThemedText>
+                  <View style={styles.track}>
+                    <View
+                      style={[
+                        styles.fill,
+                        {
+                          backgroundColor: macro.color,
+                          width: `${Math.min(100, (macro.value / Math.max(1, macro.target)) * 100)}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
 
-            <View style={styles.sideStat}>
-              <View style={styles.statIconLabel}>
-                <PlatformIcon
-                  sf="flame.fill"
-                  material="local-fire-department"
-                  size={13}
-                  color={palette.streak}
+        <View style={[styles.content, { backgroundColor: palette.bg }]}>
+          <View>
+            <SectionTitle
+              title="Jurnal makan"
+              right={
+                <TextLink
+                  title="Buka jurnal"
+                  trailingIcon="right"
+                  onPress={() => router.push("/food-journal")}
                 />
-                <ThemedText variant="caption">Masuk</ThemedText>
-              </View>
-              <ThemedText
-                variant="title"
-                style={[styles.tabularNum, { color: palette.streak }]}
-              >
-                {summary.totalCalories}
-              </ThemedText>
-              <ThemedText variant="caption">kkal</ThemedText>
-            </View>
+              }
+            />
+            <ThemedText variant="caption">
+              {foodLogs.length > 0
+                ? `${foodLogs.length} makanan, ${formatNumber(summary.totalCalories)} dari ${formatNumber(profile.dailyCalories)} kkal`
+                : "Belum ada catatan di hari ini"}
+            </ThemedText>
+            <MealJournal />
           </View>
-
-          <View style={styles.macrosRow}>
-            <MacroBentoTile
-              label="Protein"
-              sf="dumbbell.fill"
-              material="fitness-center"
-              current={summary.totalProteinG}
-              target={profile.targetProteinG}
-              color={palette.protein}
-            />
-            <MacroBentoTile
-              label="Karbo"
-              sf="leaf.fill"
-              material="grain"
-              current={summary.totalCarbsG}
-              target={profile.targetCarbsG}
-              color={palette.carbs}
-            />
-            <MacroBentoTile
-              label="Lemak"
-              sf="drop.fill"
-              material="water-drop"
-              current={summary.totalFatG}
-              target={profile.targetFatG}
-              color={palette.fat}
-            />
-          </View>
+          <WaterCard targetMl={profile.dailyWaterMl} />
         </View>
-
-        {/* Compact Water Bento Card */}
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.rowBetween}>
-            <View style={styles.rowIconLabel}>
-              <PlatformIcon
-                sf="drop.fill"
-                material="water-drop"
-                size={18}
-                color={palette.water}
-              />
-              <ThemedText variant="headline">Hidrasi</ThemedText>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Atur jumlah air minum kustom"
-              onPress={() => {
-                triggerSelectionHaptic();
-                setShowHydrationModal(true);
-              }}
-              style={({ pressed }) => [
-                styles.waterTotalTap,
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <ThemedText variant="subhead" style={styles.tabularNum}>
-                {waterMl}/{profile.dailyWaterMl} ml · {waterPct}%
-              </ThemedText>
-              <PlatformIcon
-                sf="pencil"
-                material="edit"
-                size={12}
-                color={palette.water}
-              />
-            </Pressable>
-          </View>
-          <ProgressBar
-            value={waterMl}
-            max={profile.dailyWaterMl}
-            color={palette.water}
-            height={7}
-          />
-          <View style={styles.waterButtons}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Kurangi air 250 ml"
-              disabled={waterMl <= 0}
-              onPress={() => handleWaterAdjust(-250)}
-              style={({ pressed }) => [
-                styles.waterChipBtn,
-                {
-                  borderColor: "transparent",
-                  opacity: waterMl <= 0 ? 0.42 : 1,
-                },
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <ThemedText
-                variant="caption"
-                style={[
-                  styles.tabularNum,
-                  { color: palette.accentText, fontWeight: "700" },
-                ]}
-              >
-                -250
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => handleWaterAdjust(250)}
-              style={({ pressed }) => [
-                styles.waterChipBtn,
-                styles.flexOne,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.border,
-                },
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <ThemedText
-                variant="caption"
-                style={[styles.tabularNum, { fontWeight: "700" }]}
-              >
-                +250 ml
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => handleWaterAdjust(600)}
-              style={({ pressed }) => [
-                styles.waterChipBtn,
-                styles.flexOne,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.border,
-                },
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <ThemedText
-                variant="caption"
-                style={[styles.tabularNum, { fontWeight: "700" }]}
-              >
-                +600 ml
-              </ThemedText>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Input volume air kustom"
-              onPress={() => {
-                triggerSelectionHaptic();
-                setShowHydrationModal(true);
-              }}
-              style={({ pressed }) => [
-                styles.waterChipBtn,
-                {
-                  backgroundColor: palette.surfaceElevated,
-                  borderColor: palette.water,
-                },
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <PlatformIcon
-                sf="slider.horizontal.3"
-                material="tune"
-                size={13}
-                color={palette.water}
-              />
-              <ThemedText
-                variant="caption"
-                style={{ color: palette.water, fontWeight: "700" }}
-              >
-                Kustom
-              </ThemedText>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Slim Sky Widget Card with Centered Meal CTA */}
-        <SwabogaSlimMealWidgetCard
-          mealType={currentMealSlot}
-          dayPhase={currentDayPhase}
-          caloriesConsumed={summary.totalCalories}
-          targetCalories={profile.dailyCalories}
-          onPress={() => {
-            triggerSelectionHaptic();
-            router.push({
-              pathname: "/add-food",
-              params: { meal: currentMealSlot },
-            });
-          }}
-        />
-
-        {/* Navigation Button to Dedicated Jurnal Makan Screen */}
-        <Pressable
-          accessibilityLabel="Buka Jurnal Makan"
-          onPress={() => {
-            triggerSelectionHaptic();
-            router.push("/food-journal");
-          }}
-          style={({ pressed }) => [
-            styles.journalNavBtn,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-            pressed && styles.btnPressed,
-          ]}
-        >
-          <View style={styles.journalNavLeft}>
-            <PlatformIcon
-              sf="fork.knife"
-              material="restaurant"
-              size={20}
-              color={palette.accentText}
-            />
-            <View style={styles.flexOne}>
-              <ThemedText variant="headline">Jurnal Makan</ThemedText>
-              <ThemedText variant="caption" style={styles.tabularNum}>
-                {foodLogs.length > 0
-                  ? `${foodLogs.length} item tercatat · ${Math.round(summary.totalCalories)} kkal`
-                  : "Lihat sarapan, makan siang, makan malam & camilan"}
-              </ThemedText>
-            </View>
-          </View>
-
-          <PlatformIcon
-            sf="chevron.right"
-            material="chevron-right"
-            size={20}
-            color={palette.textMuted}
-          />
-        </Pressable>
       </ScrollView>
-
-      <HydrationCustomModal
-        visible={showHydrationModal}
-        currentMl={waterMl}
-        targetMl={profile.dailyWaterMl}
-        onClose={() => {
-          triggerSelectionHaptic();
-          setShowHydrationModal(false);
-        }}
-        onApplyDelta={(deltaMl, mode, amountMl) => {
-          setShowHydrationModal(false);
-          const msg =
-            mode === "add"
-              ? `Air minum +${amountMl} ml`
-              : `Total air minum diatur ke ${amountMl} ml`;
-          handleWaterAdjust(deltaMl, msg);
-        }}
-      />
-    </View>
-  );
-}
-
-function MacroBentoTile({
-  label,
-  sf,
-  material,
-  current,
-  target,
-  color,
-}: {
-  label: string;
-  sf: "dumbbell.fill" | "leaf.fill" | "drop.fill";
-  material: "fitness-center" | "grain" | "water-drop";
-  current: number;
-  target: number;
-  color: string;
-}) {
-  const { palette } = useAppTheme();
-
-  return (
-    <View
-      style={[
-        styles.macroTile,
-        {
-          backgroundColor: palette.surfaceElevated,
-          borderColor: palette.border,
-        },
-      ]}
-    >
-      <View style={styles.macroTileHead}>
-        <PlatformIcon sf={sf} material={material} size={13} color={color} />
-        <ThemedText variant="caption" style={{ fontWeight: "600" }}>
-          {label}
-        </ThemedText>
-      </View>
-      <ThemedText
-        variant="headline"
-        style={[styles.tabularNum, { fontSize: 15 }]}
-      >
-        {Math.round(current)}
-        <ThemedText variant="caption">/{target}g</ThemedText>
-      </ThemedText>
-      <ProgressBar value={current} max={target} color={color} height={5} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screenRoot: {
+  root: {
     flex: 1,
-    position: "relative",
-  },
-  ambientLayer: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: "hidden",
-  },
-  ambientOrbTop: {
-    position: "absolute",
-    top: -40,
-    right: -70,
-    width: 240,
-    height: 240,
-    borderRadius: radius.full,
-  },
-  ambientOrbMid: {
-    position: "absolute",
-    top: 320,
-    left: -90,
-    width: 210,
-    height: 210,
-    borderRadius: radius.full,
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    padding: spacing.md,
-    gap: spacing.md,
-    paddingBottom: spacing.xl,
   },
   centerState: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: 24,
+    gap: 12,
   },
   centeredText: {
     textAlign: "center",
   },
-  dateCard: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.sm,
-    gap: spacing.sm,
+  overscroll: {
+    position: "absolute",
+    top: -400,
+    left: 0,
+    right: 0,
+    height: 400,
   },
-  dateHeaderRow: {
+  head: {
+    paddingHorizontal: 20,
+    paddingBottom: 22,
+    gap: 14,
+  },
+  titleRow: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    marginRight: -10,
   },
-  dateTitleWrap: {
-    alignItems: "center",
-    paddingVertical: spacing.xs,
+  dateTitle: {
+    flex: 1,
+    marginLeft: 10,
+    color: ON_HEAD.text,
+    fontSize: 19,
   },
-  iconBtn: {
-    width: 32,
-    height: 32,
+  reminderDot: {
+    position: "absolute",
+    top: 9,
+    right: 8,
+    width: 9,
+    height: 9,
     borderRadius: radius.full,
-    alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: ON_HEAD.protein,
   },
-  weekStrip: {
+  week: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    gap: spacing.xs,
+    marginHorizontal: -6,
   },
-  dayPill: {
+  day: {
     flex: 1,
     alignItems: "center",
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    gap: 2,
-  },
-  dayDot: {
-    width: 4,
-    height: 4,
-    borderRadius: radius.full,
-  },
-  card: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.md,
   },
   ringRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+    gap: 20,
   },
-  sideStat: {
+  macros: {
     flex: 1,
-    alignItems: "center",
-    gap: 2,
+    gap: 13,
   },
-  statIconLabel: {
+  macro: {
+    gap: 3,
+  },
+  macroLabel: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 7,
   },
-  macroTileHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
+  swatch: {
+    width: 12,
+    height: 12,
+    borderRadius: 4,
   },
-  tabularNum: {
-    fontVariant: ["tabular-nums"],
+  macroName: {
+    color: ON_HEAD.text,
+    fontWeight: "700",
   },
-  macrosRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
+  track: {
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: ON_HEAD.track,
+    overflow: "hidden",
   },
-  macroTile: {
-    flex: 1,
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.sm,
-    gap: spacing.xs + 2,
+  fill: {
+    height: 5,
+    borderRadius: 3,
   },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  rowIconLabel: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  waterButtons: {
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
-  },
-  waterTotalTap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  waterChipBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    minHeight: 36,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
-  flexOne: {
-    flex: 1,
-  },
-  journalNavBtn: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 5,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  journalNavLeft: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm + 4,
-  },
-  btnPressed: {
-    opacity: 0.72,
+  content: {
+    paddingTop: 12,
+    paddingHorizontal: 20,
+    paddingBottom: 28,
+    gap: 16,
   },
 });

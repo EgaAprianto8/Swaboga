@@ -1,26 +1,7 @@
 import type { GoalType } from "../types/nutrition";
 
-export type OnboardingStepId =
-  | "gender"
-  | "body"
-  | "activity"
-  | "goal"
-  | "target"
-  | "reveal";
-
-export interface OnboardingStepMeta {
-  id: OnboardingStepId;
-  shortTitle: string;
-}
-
-export const ONBOARDING_STEPS: readonly OnboardingStepMeta[] = [
-  { id: "gender", shortTitle: "Jenis Kelamin" },
-  { id: "body", shortTitle: "Data Diri" },
-  { id: "activity", shortTitle: "Aktivitas" },
-  { id: "goal", shortTitle: "Tujuan" },
-  { id: "target", shortTitle: "Target Berat" },
-  { id: "reveal", shortTitle: "Rencana Anda" },
-] as const;
+/** Gender, body, activity, goal, target weight, and the resulting daily target. */
+export const ONBOARDING_STEP_COUNT = 6;
 
 export interface BodyMetricsValidationInput {
   age: number;

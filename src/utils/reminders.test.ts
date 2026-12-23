@@ -7,6 +7,7 @@ import {
   evaluateTodayReminders,
   formatReminderTime,
   parseManualHourMinute,
+  parseTimeText,
   parseReminderSettings,
   shiftReminderTime,
 } from "./reminders";
@@ -82,4 +83,14 @@ test("evaluateTodayReminders flags unlogged due slots and marks logged slots don
   assert.equal(lunch?.isCompletedToday, false);
   assert.equal(lunch?.isDueNow, true);
   assert.equal(dinner?.isDueNow, false);
+});
+
+test("parseTimeText reads common ways of typing a time and clamps the rest", () => {
+  assert.deepEqual(parseTimeText("07:30", 12, 0), { hour: 7, minute: 30 });
+  assert.deepEqual(parseTimeText("7.5", 12, 0), { hour: 7, minute: 5 });
+  assert.deepEqual(parseTimeText("0730", 12, 0), { hour: 7, minute: 30 });
+  assert.deepEqual(parseTimeText("730", 12, 0), { hour: 7, minute: 30 });
+  assert.deepEqual(parseTimeText("19", 12, 15), { hour: 19, minute: 0 });
+  assert.deepEqual(parseTimeText("", 12, 15), { hour: 12, minute: 15 });
+  assert.deepEqual(parseTimeText("2575", 12, 15), { hour: 23, minute: 59 });
 });

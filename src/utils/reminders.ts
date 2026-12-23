@@ -19,7 +19,7 @@ export const DEFAULT_REMINDER_SCHEDULES: readonly MealReminderSchedule[] = [
   },
   {
     id: "lunch",
-    label: "Makan Siang",
+    label: "Makan siang",
     description: "Cek kalori makan siang agar target harian terjaga.",
     hour: 12,
     minute: 30,
@@ -28,7 +28,7 @@ export const DEFAULT_REMINDER_SCHEDULES: readonly MealReminderSchedule[] = [
   },
   {
     id: "dinner",
-    label: "Makan Malam",
+    label: "Makan malam",
     description: "Lengkapi jurnal makan malam sebelum tidur.",
     hour: 19,
     minute: 0,
@@ -37,7 +37,7 @@ export const DEFAULT_REMINDER_SCHEDULES: readonly MealReminderSchedule[] = [
   },
   {
     id: "water",
-    label: "Hidrasi Sore",
+    label: "Minum sore",
     description: "Minum segelas air putih dan catat target hidrasi.",
     hour: 15,
     minute: 0,
@@ -143,6 +143,22 @@ export function parseManualHourMinute(
   };
 }
 
+/** Reads a typed time such as "07:30", "7.30", or "0730". */
+export function parseTimeText(
+  text: string,
+  fallbackHour: number,
+  fallbackMinute: number
+): { hour: number; minute: number } {
+  const digits = text.replace(/\D/g, "");
+  const split = /^\s*(\d{1,2})\D+(\d{1,2})\s*$/.exec(text);
+  const [hour, minute] = split
+    ? [split[1], split[2]]
+    : digits.length > 2
+      ? [digits.slice(0, -2), digits.slice(-2)]
+      : [digits, digits ? "0" : ""];
+  return parseManualHourMinute(hour, minute, fallbackHour, fallbackMinute);
+}
+
 export interface PendingReminderItem {
   schedule: MealReminderSchedule;
   isDueNow: boolean;
@@ -178,6 +194,14 @@ export function evaluateTodayReminders(
   });
 }
 
+/** The home-screen widget keeps its earlier wording. */
+const WIDGET_LABELS: Record<ReminderSlotId, string> = {
+  breakfast: "Sarapan",
+  lunch: "Makan Siang",
+  dinner: "Makan Malam",
+  water: "Hidrasi Sore",
+};
+
 export function inferNextReminderLabel(
   settings: ReminderSettings,
   now: Date = new Date()
@@ -192,5 +216,10 @@ export function inferNextReminderLabel(
   const next =
     sorted.find((item) => item.hour * 60 + item.minute > nowMinutes) ?? sorted[0];
 
-  return `${next.label} · ${formatReminderTime(next.hour, next.minute)}`;
+  return `${WIDGET_LABELS[next.id]} · ${formatReminderTime(next.hour, next.minute)}`;
+}
+
+export function describeActiveReminders(settings: ReminderSettings): string {
+  const count = settings.schedules.filter((slot) => slot.enabled).length;
+  return settings.enabled && count > 0 ? `${count} jadwal aktif` : "Mati";
 }

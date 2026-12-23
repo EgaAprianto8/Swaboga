@@ -19,32 +19,32 @@ export interface ActivityOption {
 export const ACTIVITY_OPTIONS: readonly ActivityOption[] = [
   {
     value: "sedentary",
-    label: "Santai / Duduk",
-    description: "Kerja meja, minim olahraga",
+    label: "Santai",
+    description: "Kerja di meja, jarang olahraga",
     multiplier: 1.2,
   },
   {
     value: "light",
-    label: "Aktivitas Ringan",
-    description: "Jalan kaki atau olahraga 1–3x/minggu",
+    label: "Ringan",
+    description: "Jalan kaki atau olahraga 1–3 kali seminggu",
     multiplier: 1.375,
   },
   {
     value: "moderate",
-    label: "Aktivitas Sedang",
-    description: "Olahraga teratur 3–5x/minggu",
+    label: "Sedang",
+    description: "Olahraga 3–5 kali seminggu",
     multiplier: 1.55,
   },
   {
     value: "active",
     label: "Aktif",
-    description: "Latihan intens 6–7x/minggu",
+    description: "Latihan berat 6–7 kali seminggu",
     multiplier: 1.725,
   },
   {
     value: "very_active",
-    label: "Sangat Aktif",
-    description: "Pekerjaan fisik berat / latihan 2x sehari",
+    label: "Sangat aktif",
+    description: "Kerja fisik berat atau latihan 2 kali sehari",
     multiplier: 1.9,
   },
 ] as const;
@@ -59,20 +59,20 @@ export interface GoalOption {
 export const GOAL_OPTIONS: readonly GoalOption[] = [
   {
     value: "lose",
-    label: "Turunkan Berat",
-    description: "Defisit sehat sekitar -400 kkal/hari",
+    label: "Turunkan berat",
+    description: "Kurangi sekitar 400 kkal per hari",
     calorieOffset: -400,
   },
   {
     value: "maintain",
-    label: "Jaga Berat",
-    description: "Seimbang sesuai kebutuhan TDEE",
+    label: "Jaga berat",
+    description: "Sesuai kebutuhan harian",
     calorieOffset: 0,
   },
   {
     value: "gain",
-    label: "Naikkan Berat / Massa",
-    description: "Surplus bertahap sekitar +300 kkal/hari",
+    label: "Naikkan berat",
+    description: "Tambah sekitar 300 kkal per hari",
     calorieOffset: 300,
   },
 ] as const;
@@ -84,9 +84,9 @@ export interface MealOption {
 
 export const MEAL_OPTIONS: readonly MealOption[] = [
   { value: "breakfast", label: "Sarapan" },
-  { value: "lunch", label: "Makan Siang" },
-  { value: "dinner", label: "Makan Malam" },
+  { value: "lunch", label: "Makan siang" },
   { value: "snack", label: "Camilan" },
+  { value: "dinner", label: "Makan malam" },
 ] as const;
 
 export interface QuickFoodPreset {

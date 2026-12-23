@@ -16,45 +16,48 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BarcodeModeView } from "./barcode-mode-view";
-import { AiFoodAnalysisView } from "@/components/ai-analysis-result";
+import {
+  AnalysisReviewFooter,
+  AnalysisReviewList,
+  AnalyzingNote,
+} from "@/components/analysis-review";
+import { ApiKeyCard } from "@/components/api-key-card";
 import { Button } from "@/components/button";
-import { FrostedSurface } from "@/components/frosted-surface";
-import { MealSlotSelector } from "@/components/meal-slot-selector";
-import { PlatformIcon } from "@/components/platform-icon";
-import { StickyFooter } from "@/components/sticky-footer";
-import { SubScreenHeader } from "@/components/sub-screen-header";
+import { CameraInput } from "@/components/camera-input";
+import {
+  CameraAction,
+  CameraPermissionNote,
+  CameraStage,
+  type FoodScanMode,
+} from "@/components/camera-stage";
+import { ErrorNote, IconButton, TextLink } from "@/components/controls";
+import { HeadStatusBar } from "@/components/head-status-bar";
+import { Icon } from "@/components/icon";
+import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
+import { useAnalysisReview } from "@/hooks/use-analysis-review";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
+import { getStoredGeminiApiKey } from "@/services/api-key-storage";
 import {
-  getStoredGeminiApiKey,
-  openGeminiApiKeyPage,
-  saveStoredGeminiApiKey,
-} from "@/services/api-key-storage";
-import {
-  type AnalyzedFoodItem,
   analyzeFoodPhoto,
-  type FoodPhotoAnalysisResult,
-  replaceAnalyzedItemAt,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
-import { radius, spacing } from "@/theme";
+import { CAMERA, radius } from "@/theme";
 import type { MealType } from "@/types/nutrition";
 import { MAX_PHOTO_CONTEXT_LENGTH } from "@/utils/ai-guard";
 import { getTodayDateKey } from "@/utils/date";
-import {
-  triggerSelectionHaptic,
-  triggerSuccessHaptic,
-} from "@/utils/haptics";
+import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { parseMealParamOrDefault } from "@/utils/my-foods";
 import { goBackOrHome } from "@/utils/navigation";
+import { formatNumber } from "@/utils/number";
+
+import { BarcodeModeView } from "./barcode-mode-view";
 
 interface SelectedImageState {
   uri: string;
@@ -62,19 +65,14 @@ interface SelectedImageState {
   mimeType: string;
 }
 
-export type FoodScanMode = "photo" | "barcode";
+const MAX_PHOTO_CHIPS = 4;
 
-interface FoodScannerScreenProps {
-  initialMode?: FoodScanMode;
-}
-
-/**
- * Full-height 9:16 portrait food scanner combining live Foto AI camera (with floating
- * blurred Konteks Sajian overlay & gallery button) and live Barcode scanning.
- */
+/** Camera for food photos and barcodes, and the check of what a photo contains. */
 export function FoodScannerScreen({
   initialMode,
-}: FoodScannerScreenProps = {}) {
+}: {
+  initialMode?: FoodScanMode;
+} = {}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
@@ -84,7 +82,8 @@ export function FoodScannerScreen({
   }>();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
-  const { selectedDate, setSelectedDate, addFoodLog } = useSwaboga();
+  const { setSelectedDate } = useSwaboga();
+  const review = useAnalysisReview();
 
   const [scanMode, setScanMode] = useState<FoodScanMode>(() =>
     initialMode === "barcode" || params.mode === "barcode" ? "barcode" : "photo"
@@ -103,8 +102,6 @@ export function FoodScannerScreen({
 
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [keyLoading, setKeyLoading] = useState(true);
-  const [keyInput, setKeyInput] = useState("");
-  const [savingKey, setSavingKey] = useState(false);
 
   const [mealType, setMealType] = useState<MealType>(() =>
     parseMealParamOrDefault(params.meal)
@@ -115,11 +112,6 @@ export function FoodScannerScreen({
   );
   const [capturing, setCapturing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [analysis, setAnalysis] = useState<FoodPhotoAnalysisResult | null>(
-    null
-  );
-  const [items, setItems] = useState<AnalyzedFoodItem[]>([]);
-  const [multiplier, setMultiplier] = useState<number>(1);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -172,68 +164,34 @@ export function FoodScannerScreen({
     return () => sub.remove();
   }, [openedFromWidget]);
 
-  const handleSaveInlineKey = async () => {
-    const trimmed = keyInput.trim();
-    if (!trimmed) {
-      setErrorText("Tempelkan Gemini API key terlebih dahulu.");
-      return;
-    }
-    setSavingKey(true);
-    setErrorText(null);
-    try {
-      await saveStoredGeminiApiKey(trimmed);
-      triggerSuccessHaptic();
-      setApiKey(trimmed);
-      setKeyInput("");
-      showToast("Gemini API key tersimpan.");
-    } catch (err) {
-      setErrorText(
-        err instanceof Error ? err.message : "Gagal menyimpan API key."
-      );
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
   const runAnalysis = async (
     image: SelectedImageState,
     hint: string,
-    overrideKey?: string
+    key: string
   ) => {
-    if (analyzing || saving) {
-      return;
-    }
-    const activeKey = overrideKey ?? apiKey;
-    if (!activeKey) {
-      setErrorText("Atur Gemini API key untuk menganalisis foto makanan.");
-      return;
-    }
+    if (analyzing || saving) return;
     setAnalyzing(true);
     setErrorText(null);
-    setAnalysis(null);
-    setItems([]);
-    setMultiplier(1);
-
+    review.clear();
     try {
       const result = await analyzeFoodPhoto({
-        apiKey: activeKey,
+        apiKey: key,
         base64Image: image.base64,
         mimeType: image.mimeType,
         userContext: hint,
         mealType,
       });
-      setAnalysis(result);
-      setItems(result.items);
       if (!result.isFood || result.items.length === 0) {
         setErrorText(
-          "Foto tidak terdeteksi sebagai makanan yang jelas. Coba foto ulang atau isi catatan manual."
+          "Makanan di foto ini tidak dikenali. Coba foto ulang dari atas dengan cahaya cukup."
         );
       } else {
+        review.load(result, "scan");
         triggerSuccessHaptic();
       }
     } catch (err) {
       setErrorText(
-        err instanceof Error ? err.message : "Gagal menganalisis foto."
+        err instanceof Error ? err.message : "Foto ini gagal dihitung."
       );
     } finally {
       setAnalyzing(false);
@@ -241,12 +199,11 @@ export function FoodScannerScreen({
   };
 
   const handlePickFromLibrary = async () => {
-    triggerSelectionHaptic();
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       Alert.alert(
-        "Izin Galeri Diperlukan",
-        "Izinkan akses galeri foto untuk memilih gambar makanan."
+        "Galeri belum diizinkan",
+        "Izinkan akses galeri untuk memilih foto makanan."
       );
       return;
     }
@@ -265,7 +222,7 @@ export function FoodScannerScreen({
     const asset = result.assets[0];
     const rawBase64 = asset.base64 || asset.uri;
     if (!rawBase64) {
-      setErrorText("Gagal membaca data gambar. Coba pilih foto lain.");
+      showToast("Foto ini tidak bisa dibaca. Coba foto lain.", "error");
       return;
     }
 
@@ -275,13 +232,7 @@ export function FoodScannerScreen({
       mimeType: asset.mimeType || "image/jpeg",
     };
     setSelectedImage(img);
-    if (apiKey) {
-      await runAnalysis(img, contextHint);
-    } else {
-      setErrorText(
-        "API Key Gemini belum diatur. Tempel API Key atau buka Google AI Studio untuk menganalisis foto ini."
-      );
-    }
+    if (apiKey) await runAnalysis(img, contextHint, apiKey);
   };
 
   const handleCaptureLivePhoto = async () => {
@@ -305,13 +256,7 @@ export function FoodScannerScreen({
           mimeType: photo.format === "png" ? "image/png" : "image/jpeg",
         };
         setSelectedImage(img);
-        if (apiKey) {
-          await runAnalysis(img, contextHint);
-        } else {
-          setErrorText(
-            "Foto berhasil diambil! Atur Gemini API Key di bawah untuk menganalisis kalorinya."
-          );
-        }
+        if (apiKey) await runAnalysis(img, contextHint, apiKey);
         return;
       } catch {
         // Fall through to library picker when live capture is unavailable (e.g. desktop browser without webcam).
@@ -324,752 +269,301 @@ export function FoodScannerScreen({
   };
 
   const handleRetake = () => {
-    triggerSelectionHaptic();
     setSelectedImage(null);
-    setAnalysis(null);
-    setItems([]);
+    review.clear();
     setErrorText(null);
-  };
-
-  const removeItemAt = (index: number) => {
-    triggerSelectionHaptic();
-    setItems((prev) => prev.filter((_, idx) => idx !== index));
-  };
-
-  const replaceItemAt = (
-    index: number,
-    replacements: AnalyzedFoodItem[]
-  ) => {
-    setItems((prev) => replaceAnalyzedItemAt(prev, index, replacements));
-  };
-
-  const updateItemField = (
-    index: number,
-    field: "calories" | "proteinG" | "carbsG" | "fatG",
-    raw: string
-  ) => {
-    const num = Number(raw);
-    const safe = Number.isFinite(num) && num >= 0 ? num : 0;
-    setItems((prev) =>
-      prev.map((item, idx) =>
-        idx === index ? { ...item, [field]: safe } : item
-      )
-    );
   };
 
   const handleSaveAll = async () => {
-    if (items.length === 0) {
-      setErrorText("Tidak ada item makanan yang dipilih untuk disimpan.");
-      return;
-    }
     setSaving(true);
     setErrorText(null);
     try {
-      for (const item of items) {
-        const portionText =
-          multiplier === 1
-            ? item.portionLabel
-            : `${multiplier}x (${item.portionLabel})`;
-        await addFoodLog({
-          dateKey: selectedDate,
-          mealType,
-          foodName: item.name,
-          portionLabel: portionText,
-          calories: Math.round(item.calories * multiplier),
-          proteinG: Math.round(item.proteinG * multiplier * 10) / 10,
-          carbsG: Math.round(item.carbsG * multiplier * 10) / 10,
-          fatG: Math.round(item.fatG * multiplier * 10) / 10,
-          source: "scan",
-          notes: analysis?.notes || undefined,
-        });
-      }
+      await review.save(mealType);
       triggerSuccessHaptic();
-      showToast(`Tersimpan ${items.length} item dari foto.`);
+      showToast(`${review.items.length} makanan tersimpan.`);
       goBackOrHome(router);
     } catch (err) {
       setErrorText(
-        err instanceof Error ? err.message : "Gagal menyimpan hasil pindaian."
+        err instanceof Error ? err.message : "Gagal menyimpan makanan."
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const cardSurfaceStyle = {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-  };
-
-  const inputSurfaceStyle = {
-    backgroundColor: palette.surfaceElevated,
-    borderColor: palette.border,
-    color: palette.text,
-  };
-
-  const handleSwitchMode = (next: FoodScanMode) => {
-    if (scanMode === next) return;
-    triggerSelectionHaptic();
+  const switchMode = (next: FoodScanMode) => {
     setErrorText(null);
+    setTorch(false);
     setScanMode(next);
   };
 
-  const topHudControls = (
-    <View style={styles.hudStack}>
-      <FrostedSurface style={styles.modeBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Mode Foto AI"
-          onPress={() => handleSwitchMode("photo")}
-          style={({ pressed }) => [
-            styles.modePill,
-            scanMode === "photo" && { backgroundColor: palette.accent },
-            pressed && styles.pressed,
-          ]}
-        >
-          <PlatformIcon
-            sf="camera.fill"
-            material="photo-camera"
-            size={16}
-            color={scanMode === "photo" ? palette.onTint : "#E2E8F0"}
-          />
-          <ThemedText
-            variant="caption"
-            style={{
-              fontWeight: "700",
-              color: scanMode === "photo" ? palette.onTint : "#FFFFFF",
-            }}
-          >
-            Foto AI
-          </ThemedText>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Mode Barcode"
-          onPress={() => handleSwitchMode("barcode")}
-          style={({ pressed }) => [
-            styles.modePill,
-            scanMode === "barcode" && { backgroundColor: palette.accent },
-            pressed && styles.pressed,
-          ]}
-        >
-          <PlatformIcon
-            sf="barcode.viewfinder"
-            material="qr-code-scanner"
-            size={16}
-            color={scanMode === "barcode" ? palette.onTint : "#E2E8F0"}
-          />
-          <ThemedText
-            variant="caption"
-            style={{
-              fontWeight: "700",
-              color: scanMode === "barcode" ? palette.onTint : "#FFFFFF",
-            }}
-          >
-            Barcode
-          </ThemedText>
-        </Pressable>
-      </FrostedSurface>
-
-      <MealSlotSelector
-        value={mealType}
-        onChange={setMealType}
-        compact
-        frosted
+  if (scanMode === "barcode") {
+    return (
+      <BarcodeModeView
+        mealType={mealType}
+        onChangeMealType={setMealType}
+        onChangeMode={switchMode}
       />
-    </View>
-  );
+    );
+  }
 
-  return (
-    <View style={[styles.screenRoot, { backgroundColor: palette.bg }]}>
-      <SubScreenHeader
-        title="Pindai Makanan"
-        subtitle={
-          scanMode === "photo"
-            ? "Arahkan kamera langsung ke makanan Anda"
-            : "Arahkan kamera ke barcode kemasan"
-        }
-      />
-
-      {scanMode === "barcode" ? (
-        <BarcodeModeView
-          mealType={mealType}
-          onChangeMealType={setMealType}
-          topHud={topHudControls}
-        />
-      ) : !selectedImage ? (
-        <View
-          style={[
-            styles.cameraStage,
-            { marginBottom: Math.max(insets.bottom, spacing.sm) },
-          ]}
-        >
-          {permission?.granted ? (
+  if (!selectedImage) {
+    const busy = capturing || analyzing;
+    return (
+      <CameraStage
+        mode="photo"
+        onChangeMode={switchMode}
+        onClose={() => goBackOrHome(router)}
+        torch={torch}
+        onToggleTorch={() => setTorch(!torch)}
+        camera={
+          permission?.granted ? (
             <CameraView
               ref={cameraRef}
-              style={StyleSheet.absoluteFill}
+              style={styles.flexOne}
               facing="back"
               enableTorch={torch}
             />
-          ) : null}
-
-          {/* Top Floating Blurred Stack: Foto AI/Barcode + MealSlot + Konteks Sajian */}
-          <View style={styles.floatingTopStack}>
-            {topHudControls}
-            <FrostedSurface style={styles.floatingContextCard}>
-              <View style={styles.overlayHeaderRow}>
-                <View style={styles.rowIcon}>
-                  <PlatformIcon
-                    sf="sparkles"
-                    material="auto-awesome"
-                    size={15}
-                    color="#FDBA74"
-                  />
-                  <ThemedText
-                    variant="caption"
-                    style={{ color: "#FFFFFF", fontWeight: "700" }}
-                  >
-                    Konteks Sajian
-                  </ThemedText>
-                </View>
-              </View>
-
-              <TextInput
-                value={contextHint}
-                onChangeText={setContextHint}
-                maxLength={MAX_PHOTO_CONTEXT_LENGTH}
-                placeholder="Opsional: nasi 200 g, pakai kuah santan..."
-                placeholderTextColor="rgba(203, 213, 225, 0.7)"
-                style={styles.floatingInput}
-              />
-            </FrostedSurface>
-          </View>
-
-          {/* Center Screen Overlay: Centered API Key Input Card when missing, or Camera Permission Prompt */}
-          {!keyLoading && !apiKey ? (
-            <View style={styles.centerCardWrap}>
-              <FrostedSurface style={styles.centerApiKeyCard}>
-                <View style={styles.centerApiKeyHeader}>
-                  <PlatformIcon
-                    sf="key.fill"
-                    material="vpn-key"
-                    size={22}
-                    color="#FDBA74"
-                  />
-                  <ThemedText
-                    variant="headline"
-                    style={{ color: "#FFFFFF", textAlign: "center" }}
-                  >
-                    Atur API Key Gemini
-                  </ThemedText>
-                </View>
-                <ThemedText
-                  variant="caption"
-                  style={{
-                    color: "rgba(226, 232, 240, 0.90)",
-                    textAlign: "center",
-                  }}
-                >
-                  Masukkan Gemini API Key untuk mulai menganalisis foto makanan.
-                </ThemedText>
-
-                <Button
-                  title="Buka Google AI Studio (Ambil Key) ↗"
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => void openGeminiApiKeyPage()}
-                />
-
-                <View style={styles.inlineKeyRow}>
-                  <TextInput
-                    value={keyInput}
-                    onChangeText={setKeyInput}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    placeholder="Tempel AIza... atau AQ..."
-                    placeholderTextColor="rgba(203, 213, 225, 0.65)"
-                    style={[styles.floatingInput, styles.flexOne]}
-                  />
-                  <Button
-                    title="Simpan"
-                    size="sm"
-                    loading={savingKey}
-                    onPress={() => void handleSaveInlineKey()}
-                  />
-                </View>
-
-                {errorText ? (
-                  <ThemedText
-                    variant="caption"
-                    style={{ color: "#FCA5A5", textAlign: "center" }}
-                  >
-                    {errorText}
-                  </ThemedText>
-                ) : null}
-              </FrostedSurface>
+          ) : null
+        }
+        overlay={
+          !keyLoading && !apiKey ? (
+            <ApiKeyCard onSaved={setApiKey} />
+          ) : (
+            <CameraPermissionNote
+              permission={permission}
+              onRequest={() => void requestPermission()}
+            />
+          )
+        }
+      >
+        <View style={styles.row}>
+          <CameraInput
+            accessibilityLabel="Keterangan makanan"
+            placeholder="Keterangan, misalnya: pakai santan"
+            maxLength={MAX_PHOTO_CONTEXT_LENGTH}
+            value={contextHint}
+            onChangeText={setContextHint}
+          />
+        </View>
+        <View style={styles.cameraActions}>
+          <CameraAction
+            icon="gallery"
+            label="Galeri"
+            disabled={busy}
+            onPress={() => void handlePickFromLibrary()}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ambil foto"
+            disabled={busy}
+            onPress={() => void handleCaptureLivePhoto()}
+            style={({ pressed }) => [
+              styles.shutterRing,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.shutter}>
+              {capturing ? (
+                <ActivityIndicator color={CAMERA.onHighlight} />
+              ) : (
+                <Icon name="camera" size={30} color={CAMERA.onHighlight} />
+              )}
             </View>
-          ) : !permission?.granted ? (
-            <View style={styles.permissionFallback}>
-              <PlatformIcon
-                sf="camera.viewfinder"
-                material="center-focus-weak"
-                size={44}
-                color="#86EFAC"
-              />
+          </Pressable>
+          <CameraAction
+            icon="pen"
+            label="Tulis saja"
+            onPress={() =>
+              router.replace({
+                pathname: "/add-food",
+                params: { meal: mealType },
+              })
+            }
+          />
+        </View>
+      </CameraStage>
+    );
+  }
+
+  const hiddenChips = review.items.length - MAX_PHOTO_CHIPS;
+  const retakeLink = (
+    <TextLink
+      title="Foto ulang"
+      disabled={analyzing || saving}
+      onPress={handleRetake}
+    />
+  );
+
+  return (
+    <View style={[styles.flexOne, { backgroundColor: palette.surface }]}>
+      <HeadStatusBar />
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <View style={styles.photo}>
+          <Image
+            accessibilityLabel="Foto makanan Anda"
+            source={{ uri: selectedImage.uri }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+          />
+          <IconButton
+            icon="back"
+            label="Kembali ke kamera"
+            color={CAMERA.bg}
+            background="#FFFFFF"
+            disabled={analyzing || saving}
+            onPress={handleRetake}
+            style={{ marginTop: insets.top + 12 }}
+          />
+          <View style={styles.chips}>
+            {review.items.slice(0, MAX_PHOTO_CHIPS).map((item, index) => (
               <ThemedText
-                variant="subhead"
-                style={{
-                  color: "#FFFFFF",
-                  fontWeight: "700",
-                  textAlign: "center",
-                }}
-              >
-                Aktifkan Kamera Langsung
-              </ThemedText>
-              <ThemedText
+                key={review.entries[index].key}
                 variant="caption"
-                style={{
-                  color: "rgba(226, 232, 240, 0.84)",
-                  textAlign: "center",
-                }}
+                numberOfLines={1}
+                style={styles.chip}
               >
-                Ketuk tombol kamera atau pilih gambar makanan dari galeri di
-                bawah.
+                {item.name} {formatNumber(item.calories)}
               </ThemedText>
-              {permission ? (
-                <Button
-                  title="Izinkan Kamera"
-                  size="sm"
-                  onPress={() => void requestPermission()}
-                />
-              ) : null}
-            </View>
-          ) : null}
-
-          {/* Bottom Floating Gallery + Circular Shutter + Torch Controls */}
-          <View style={styles.floatingBottomRow}>
-            <Pressable
-              accessibilityLabel="Pilih Foto dari Galeri"
-              disabled={capturing || analyzing}
-              onPress={() => void handlePickFromLibrary()}
-              style={({ pressed }) => [pressed && styles.pressed]}
-            >
-              <FrostedSurface style={styles.floatingActionPill}>
-                <PlatformIcon
-                  sf="photo.on.rectangle"
-                  material="photo-library"
-                  size={18}
-                  color="#FFFFFF"
-                />
-                <ThemedText
-                  variant="caption"
-                  style={{ color: "#FFFFFF", fontWeight: "700" }}
-                >
-                  Galeri
-                </ThemedText>
-              </FrostedSurface>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Ambil Foto Makanan"
-              disabled={capturing || analyzing}
-              onPress={() => void handleCaptureLivePhoto()}
-              style={({ pressed }) => [
-                styles.shutterOuter,
-                pressed && styles.shutterPressed,
-              ]}
-            >
-              <View style={styles.shutterInner}>
-                {capturing ? (
-                  <ActivityIndicator size="small" color="#052E16" />
-                ) : (
-                  <PlatformIcon
-                    sf="camera.fill"
-                    material="photo-camera"
-                    size={24}
-                    color="#052E16"
-                  />
-                )}
-              </View>
-            </Pressable>
-
-            <Pressable
-              accessibilityLabel="Nyalakan lampu flash"
-              onPress={() => {
-                triggerSelectionHaptic();
-                setTorch((prev) => !prev);
-              }}
-              style={({ pressed }) => [pressed && styles.pressed]}
-            >
-              <FrostedSurface style={styles.floatingCircleBtn}>
-                <PlatformIcon
-                  sf={torch ? "bolt.fill" : "bolt.slash"}
-                  material={torch ? "flash-on" : "flash-off"}
-                  size={19}
-                  color={torch ? "#FDE047" : "#FFFFFF"}
-                />
-              </FrostedSurface>
-            </Pressable>
+            ))}
+            {hiddenChips > 0 ? (
+              <ThemedText variant="caption" style={styles.chip}>
+                +{hiddenChips}
+              </ThemedText>
+            ) : null}
           </View>
         </View>
-      ) : (
-        <>
-          <View style={styles.reviewHudWrap}>{topHudControls}</View>
-          <ScrollView
-            contentInsetAdjustmentBehavior="automatic"
-            keyboardShouldPersistTaps="handled"
-            style={styles.scroll}
-            contentContainerStyle={styles.container}
-          >
-            <View style={[styles.card, cardSurfaceStyle]}>
-              <Image
-                source={{ uri: selectedImage.uri }}
-                style={styles.previewImage}
-                contentFit="cover"
-              />
-              <TextInput
-                value={contextHint}
-                onChangeText={setContextHint}
-                maxLength={MAX_PHOTO_CONTEXT_LENGTH}
-                placeholder="Konteks tambahan: nasi 200 g, pakai santan..."
-                placeholderTextColor={palette.textSubtle}
-                style={[styles.input, inputSurfaceStyle]}
-              />
-              {!apiKey ? (
-                <View style={styles.reviewKeyBox}>
-                  <Button
-                    title="Ambil API Key di Google AI Studio ↗"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => void openGeminiApiKeyPage()}
-                  />
-                  <View style={styles.inlineKeyRow}>
-                    <TextInput
-                      value={keyInput}
-                      onChangeText={setKeyInput}
-                      secureTextEntry
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      placeholder="Tempel AIza... lalu Simpan"
-                      placeholderTextColor={palette.textSubtle}
-                      style={[styles.input, inputSurfaceStyle, styles.flexOne]}
-                    />
-                    <Button
-                      title="Simpan"
-                      size="sm"
-                      loading={savingKey}
-                      onPress={async () => {
-                        await handleSaveInlineKey();
-                        const stored = await getStoredGeminiApiKey();
-                        if (stored) {
-                          await runAnalysis(selectedImage, contextHint, stored);
-                        }
-                      }}
-                    />
-                  </View>
-                </View>
-              ) : !analyzing ? (
-                <Button
-                  title="Analisis Ulang dengan Konteks Baru"
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => void runAnalysis(selectedImage, contextHint)}
+
+        <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
+          {analyzing ? (
+            <AnalyzingNote title="Mengenali makanan" />
+          ) : !apiKey ? (
+            <ApiKeyCard
+              onSaved={(key) => {
+                setApiKey(key);
+                void runAnalysis(selectedImage, contextHint, key);
+              }}
+            />
+          ) : (
+            <>
+              {review.analysis ? (
+                <AnalysisReviewList
+                  review={review}
+                  apiKey={apiKey}
+                  mealType={mealType}
+                  onChangeMealType={setMealType}
+                  headerRight={retakeLink}
                 />
               ) : null}
-            </View>
-
-            {analyzing ? (
-              <View style={[styles.loadingCard, cardSurfaceStyle]}>
-                <ActivityIndicator size="large" color={palette.accent} />
-                <ThemedText variant="headline">
-                  Mengidentifikasi Makanan...
-                </ThemedText>
-                <ThemedText variant="caption">
-                  Memperkirakan komponen bahan, porsi, kalori, dan makronutrien.
-                </ThemedText>
-              </View>
-            ) : null}
-
-            {analysis && items.length > 0 ? (
-              <AiFoodAnalysisView
-                analysis={analysis}
-                items={items}
-                multiplier={multiplier}
-                onChangeMultiplier={setMultiplier}
-                onUpdateItemField={updateItemField}
-                onUpdateItemWeight={(index, item) =>
-                  replaceItemAt(index, [item])
-                }
-                onRemoveItemAt={removeItemAt}
-                onReplaceItemAt={(index, replacements) =>
-                  replaceItemAt(index, replacements)
-                }
-                apiKey={apiKey}
-              />
-            ) : null}
-
-            {errorText ? (
-              <View
-                style={[
-                  styles.errorBanner,
-                  {
-                    backgroundColor: palette.dangerSoft,
-                    borderColor: palette.danger,
-                  },
-                ]}
-              >
-                <ThemedText variant="subhead" style={{ color: palette.danger }}>
-                  {errorText}
-                </ThemedText>
-              </View>
-            ) : null}
-          </ScrollView>
-
-          <StickyFooter>
-            {analysis && items.length > 0 ? (
-              <View style={styles.captureRow}>
+              {errorText ? <ErrorNote message={errorText} /> : null}
+              <View style={styles.row}>
+                <Field
+                  accessibilityLabel="Keterangan untuk hitung ulang"
+                  placeholder="Keterangan, misalnya: pakai santan"
+                  maxLength={MAX_PHOTO_CONTEXT_LENGTH}
+                  value={contextHint}
+                  onChangeText={setContextHint}
+                />
                 <Button
-                  title="Foto Ulang"
+                  title="Hitung ulang"
                   variant="secondary"
-                  disabled={analyzing || saving}
-                  onPress={handleRetake}
-                />
-                <Button
-                  title={`Simpan ${items.length} Item`}
-                  loading={saving}
-                  onPress={() => void handleSaveAll()}
-                  style={styles.flexOne}
+                  size="sm"
+                  disabled={saving}
+                  onPress={() =>
+                    void runAnalysis(selectedImage, contextHint, apiKey)
+                  }
                 />
               </View>
-            ) : (
-              <View style={styles.captureRow}>
-                <Button
-                  title="Kamera Ulang"
-                  variant="secondary"
-                  size="lg"
-                  disabled={analyzing}
-                  onPress={handleRetake}
-                  style={styles.flexOne}
-                />
-                <Button
-                  title="Pilih Galeri"
-                  size="lg"
-                  disabled={analyzing}
-                  onPress={() => void handlePickFromLibrary()}
-                  style={styles.flexOne}
-                />
-              </View>
-            )}
-          </StickyFooter>
-        </>
-      )}
+              {review.analysis ? null : (
+                <View style={styles.retry}>
+                  <Button title="Foto ulang" onPress={handleRetake} />
+                  <Button
+                    title="Pilih dari galeri"
+                    variant="secondary"
+                    onPress={() => void handlePickFromLibrary()}
+                  />
+                </View>
+              )}
+            </>
+          )}
+        </View>
+      </ScrollView>
+      {review.analysis && !analyzing ? (
+        <AnalysisReviewFooter
+          review={review}
+          mealType={mealType}
+          saving={saving}
+          onSave={() => void handleSaveAll()}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screenRoot: {
-    flex: 1,
-  },
-  hudStack: {
-    gap: spacing.xs + 2,
-  },
-  reviewHudWrap: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.xs,
-  },
-  floatingTopStack: {
-    position: "absolute",
-    top: spacing.sm,
-    left: spacing.sm,
-    right: spacing.sm,
-    gap: spacing.xs + 2,
-  },
-  floatingContextCard: {
-    padding: spacing.sm + 2,
-    gap: 6,
-  },
-  centerCardWrap: {
-    width: "100%",
-    paddingHorizontal: spacing.md,
-    paddingTop: 158,
-    paddingBottom: 68,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  centerApiKeyCard: {
-    width: "100%",
-    maxWidth: 360,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  centerApiKeyHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.xs + 2,
-  },
-  modeBar: {
-    flexDirection: "row",
-    borderRadius: radius.full,
-    padding: 4,
-    gap: 4,
-  },
-  modePill: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: spacing.xs + 4,
-    borderRadius: radius.full,
-  },
-  pressed: {
-    opacity: 0.72,
-  },
-  cameraStage: {
-    flex: 1,
-    marginHorizontal: spacing.sm,
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    overflow: "hidden",
-    backgroundColor: "#050816",
-    position: "relative",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  permissionFallback: {
-    padding: spacing.xl,
-    paddingTop: 175,
-    paddingBottom: 68,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-  },
-  overlayHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  floatingInput: {
-    color: "#FFFFFF",
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    borderColor: "rgba(255, 255, 255, 0.22)",
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 8,
-    fontSize: 15,
-  },
-  inlineKeyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs + 2,
-  },
-  floatingBottomRow: {
-    position: "absolute",
-    bottom: spacing.md,
-    left: spacing.md,
-    right: spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  floatingActionPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: radius.full,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.md,
-  },
-  floatingCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.full,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  shutterOuter: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.full,
-    borderWidth: 3.5,
-    borderColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.22)",
-  },
-  shutterPressed: {
-    transform: [{ scale: 0.94 }],
-  },
-  shutterInner: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.full,
-    backgroundColor: "#86EFAC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    padding: spacing.md,
-    gap: spacing.md,
-    paddingBottom: spacing.lg,
-  },
-  rowIcon: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  card: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: spacing.sm + 4,
-  },
-  reviewKeyBox: {
-    gap: spacing.sm,
-  },
-  loadingCard: {
-    borderRadius: radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    padding: spacing.lg,
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    borderCurve: "continuous",
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm + 2,
-    fontSize: 16,
-  },
-  captureRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
   flexOne: {
     flex: 1,
   },
-  previewImage: {
-    width: "100%",
-    height: 240,
-    borderRadius: radius.md,
+  pressed: {
+    opacity: 0.75,
   },
-  errorBanner: {
-    padding: spacing.md,
-    borderRadius: radius.md,
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  cameraActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  shutterRing: {
+    width: 86,
+    height: 86,
+    borderWidth: 4,
+    borderColor: CAMERA.highlight,
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shutter: {
+    width: 68,
+    height: 68,
+    borderRadius: radius.full,
+    backgroundColor: CAMERA.highlight,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  photo: {
+    height: 320,
+    paddingHorizontal: 16,
+    paddingBottom: 30,
+    justifyContent: "space-between",
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  chip: {
+    maxWidth: "100%",
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: CAMERA.bg,
+    color: CAMERA.text,
+    fontWeight: "700",
+  },
+  sheet: {
+    marginTop: -18,
+    padding: 20,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     borderCurve: "continuous",
-    borderWidth: 1,
+    gap: 14,
+  },
+  retry: {
+    gap: 6,
   },
 });
