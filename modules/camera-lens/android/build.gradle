@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.kaloop'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.cameralens"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

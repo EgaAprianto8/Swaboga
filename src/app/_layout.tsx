@@ -126,7 +126,7 @@ function RootNavigator() {
             <Stack.Screen
               name="settings-api-key"
               options={{
-                title: "API key Gemini",
+                title: "API key",
                 headerShown: false,
               }}
             />

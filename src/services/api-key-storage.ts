@@ -1,56 +1,72 @@
 import * as SecureStore from "expo-secure-store";
 import { Linking, Platform } from "react-native";
 
-const GEMINI_KEY_STORAGE = "swaboga_gemini_api_key";
+export type ApiKeyService = "gemini" | "roboflow";
 
-export const GEMINI_AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey";
+const KEY_STORAGE: Record<ApiKeyService, string> = {
+  gemini: "swaboga_gemini_api_key",
+  roboflow: "kaloop_roboflow_api_key",
+};
 
-/** Opens Google AI Studio API Key creation page in the system browser. */
-export async function openGeminiApiKeyPage(): Promise<boolean> {
+/** Where each service hands out its free key. */
+export const API_KEY_URLS: Record<ApiKeyService, string> = {
+  gemini: "https://aistudio.google.com/apikey",
+  roboflow: "https://app.roboflow.com/settings/api",
+};
+
+/** Opens the page with the service's API keys in the system browser. */
+export async function openApiKeyPage(service: ApiKeyService): Promise<boolean> {
   try {
-    await Linking.openURL(GEMINI_AI_STUDIO_KEY_URL);
+    await Linking.openURL(API_KEY_URLS[service]);
     return true;
   } catch {
     return false;
   }
 }
 
-export async function getStoredGeminiApiKey(): Promise<string | null> {
+export async function getStoredApiKey(
+  service: ApiKeyService
+): Promise<string | null> {
   if (Platform.OS === "web") {
     try {
-      const value = globalThis.localStorage?.getItem(GEMINI_KEY_STORAGE);
+      const value = globalThis.localStorage?.getItem(KEY_STORAGE[service]);
       return value && value.trim() ? value.trim() : null;
     } catch {
       return null;
     }
   }
 
-  const value = await SecureStore.getItemAsync(GEMINI_KEY_STORAGE);
+  const value = await SecureStore.getItemAsync(KEY_STORAGE[service]);
   return value && value.trim() ? value.trim() : null;
 }
 
-export async function saveStoredGeminiApiKey(apiKey: string): Promise<void> {
+export async function saveStoredApiKey(
+  service: ApiKeyService,
+  apiKey: string
+): Promise<void> {
   const cleaned = apiKey.trim();
   if (!cleaned) {
-    await deleteStoredGeminiApiKey();
+    await deleteStoredApiKey(service);
     return;
   }
 
   if (Platform.OS === "web") {
-    globalThis.localStorage?.setItem(GEMINI_KEY_STORAGE, cleaned);
+    globalThis.localStorage?.setItem(KEY_STORAGE[service], cleaned);
     return;
   }
 
-  await SecureStore.setItemAsync(GEMINI_KEY_STORAGE, cleaned);
+  await SecureStore.setItemAsync(KEY_STORAGE[service], cleaned);
 }
 
-export async function deleteStoredGeminiApiKey(): Promise<void> {
+export async function deleteStoredApiKey(
+  service: ApiKeyService
+): Promise<void> {
   if (Platform.OS === "web") {
-    globalThis.localStorage?.removeItem(GEMINI_KEY_STORAGE);
+    globalThis.localStorage?.removeItem(KEY_STORAGE[service]);
     return;
   }
 
-  await SecureStore.deleteItemAsync(GEMINI_KEY_STORAGE);
+  await SecureStore.deleteItemAsync(KEY_STORAGE[service]);
 }
 
 export function maskApiKey(apiKey: string): string {

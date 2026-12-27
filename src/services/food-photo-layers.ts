@@ -17,7 +17,7 @@ import {
   type CameraPose,
   measureFoods,
   type PhotoBox,
-  type PhotoMasks,
+  type SegmentPhoto,
   weightFactor,
 } from "../utils/portion-geometry";
 import type { AnalyzedFoodItem } from "./food-photo-analyzer";
@@ -222,7 +222,7 @@ const MAX_DISAGREEMENT = 2.5;
 export async function applyMeasuredWeights(
   foods: readonly EstimatedFood[],
   plates: readonly PhotoBox[],
-  segment: (boxes: readonly PhotoBox[]) => Promise<PhotoMasks>,
+  segment: SegmentPhoto,
   camera?: CameraPose
 ): Promise<EstimatedFood[]> {
   const weights = await measureFoods(foods, plates, segment, camera);

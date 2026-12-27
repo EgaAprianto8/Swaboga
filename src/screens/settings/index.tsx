@@ -7,7 +7,7 @@ import { MenuRow } from "@/components/form-controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
-import { getStoredGeminiApiKey } from "@/services/api-key-storage";
+import { getStoredApiKey } from "@/services/api-key-storage";
 import { formatNumber } from "@/utils/number";
 import { describeActiveReminders } from "@/utils/reminders";
 
@@ -15,17 +15,22 @@ export function SettingsHubScreen() {
   const router = useRouter();
   const { mode, palette, setThemeMode } = useAppTheme();
   const { profile, reminderSettings } = useSwaboga();
-  const [hasApiKey, setHasApiKey] = useState(false);
+  const [activeKeys, setActiveKeys] = useState({ gemini: false, roboflow: false });
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      getStoredGeminiApiKey()
-        .then((key) => {
-          if (active) setHasApiKey(Boolean(key));
+      Promise.all([getStoredApiKey("gemini"), getStoredApiKey("roboflow")])
+        .then(([gemini, roboflow]) => {
+          if (active) {
+            setActiveKeys({
+              gemini: Boolean(gemini),
+              roboflow: Boolean(roboflow),
+            });
+          }
         })
         .catch(() => {
-          // The row then shows the key as not set, which is safe.
+          // The rows then show the keys as not set, which is safe.
         });
       return () => {
         active = false;
@@ -51,8 +56,14 @@ export function SettingsHubScreen() {
           <MenuRow
             icon="key"
             title="API key Gemini"
-            status={hasApiKey ? "Aktif" : "Belum diatur"}
+            status={activeKeys.gemini ? "Aktif" : "Belum diatur"}
             onPress={() => router.push("/settings-api-key")}
+          />
+          <MenuRow
+            icon="key"
+            title="API key Roboflow"
+            status={activeKeys.roboflow ? "Aktif" : "Belum diatur"}
+            onPress={() => router.push("/settings-api-key?service=roboflow")}
           />
           <MenuRow
             icon="widget"

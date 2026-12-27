@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 
 import { Button } from "@/components/button";
@@ -9,15 +10,38 @@ import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
 import {
-  deleteStoredGeminiApiKey,
-  getStoredGeminiApiKey,
+  type ApiKeyService,
+  deleteStoredApiKey,
+  getStoredApiKey,
   maskApiKey,
-  openGeminiApiKeyPage,
-  saveStoredGeminiApiKey,
+  openApiKeyPage,
+  saveStoredApiKey,
 } from "@/services/api-key-storage";
 import { triggerSuccessHaptic } from "@/utils/haptics";
 
+const SERVICES: Record<
+  ApiKeyService,
+  { title: string; site: string; withoutKey: string }
+> = {
+  gemini: {
+    title: "API key Gemini",
+    site: "Google AI Studio",
+    withoutKey:
+      "Foto makanan butuh key. Tulis makanan dan barcode tetap bisa dipakai.",
+  },
+  roboflow: {
+    title: "API key Roboflow",
+    site: "Roboflow",
+    withoutKey:
+      "Key ini mengukur luas nasi dan lauk di foto supaya beratnya lebih pas.",
+  },
+};
+
 export function SettingsApiKeyScreen() {
+  const params = useLocalSearchParams<{ service?: string }>();
+  const service: ApiKeyService =
+    params.service === "roboflow" ? "roboflow" : "gemini";
+  const { title, site, withoutKey } = SERVICES[service];
   const { palette } = useAppTheme();
   const { showToast } = useToast();
 
@@ -27,7 +51,7 @@ export function SettingsApiKeyScreen() {
 
   useEffect(() => {
     let active = true;
-    getStoredGeminiApiKey()
+    getStoredApiKey(service)
       .then((key) => {
         if (active) setSavedApiKey(key);
       })
@@ -37,7 +61,7 @@ export function SettingsApiKeyScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [service]);
 
   const handleSave = async () => {
     const trimmed = apiKeyInput.trim();
@@ -47,7 +71,7 @@ export function SettingsApiKeyScreen() {
     }
     setSavingKey(true);
     try {
-      await saveStoredGeminiApiKey(trimmed);
+      await saveStoredApiKey(service, trimmed);
       triggerSuccessHaptic();
       setSavedApiKey(trimmed);
       setApiKeyInput("");
@@ -65,7 +89,7 @@ export function SettingsApiKeyScreen() {
   const handleDelete = async () => {
     setSavingKey(true);
     try {
-      await deleteStoredGeminiApiKey();
+      await deleteStoredApiKey(service);
       setSavedApiKey(null);
       showToast("API key dihapus.", "info");
     } catch (err) {
@@ -80,7 +104,7 @@ export function SettingsApiKeyScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]}>
-      <SubScreenHeader title="API key Gemini" />
+      <SubScreenHeader title={title} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.container}
@@ -92,7 +116,7 @@ export function SettingsApiKeyScreen() {
           <ThemedText variant="subhead" style={{ color: palette.text }}>
             {savedApiKey
               ? `${maskApiKey(savedApiKey)} tersimpan hanya di ${Platform.OS === "web" ? "browser" : "HP"} ini.`
-              : "Foto makanan butuh key. Tulis makanan dan barcode tetap bisa dipakai."}
+              : withoutKey}
           </ThemedText>
         </Panel>
         <View style={styles.field}>
@@ -113,12 +137,12 @@ export function SettingsApiKeyScreen() {
             onPress={() => void handleSave()}
           />
           <Button
-            title="Ambil key gratis di Google AI Studio"
+            title={`Ambil key gratis di ${site}`}
             variant="secondary"
             onPress={() => {
-              void openGeminiApiKeyPage().then((ok) => {
+              void openApiKeyPage(service).then((ok) => {
                 if (!ok) {
-                  showToast("Tidak dapat membuka aistudio.google.com/apikey.", "error");
+                  showToast(`Tidak dapat membuka ${site}.`, "error");
                 }
               });
             }}

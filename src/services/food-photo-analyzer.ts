@@ -606,7 +606,7 @@ export async function analyzeFoodPhoto({
       foods = await applyMeasuredWeights(
         foods,
         plates,
-        (boxes) => segmentPhoto(cleanBase64, boxes),
+        segmentPhoto,
         camera
       );
     } catch {

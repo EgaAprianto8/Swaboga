@@ -3,7 +3,7 @@ import {
   MAX_FOOD_TEXT_LENGTH,
   validateFoodTextInput,
 } from "../utils/ai-guard";
-import { getStoredGeminiApiKey } from "./api-key-storage";
+import { getStoredApiKey } from "./api-key-storage";
 import {
   analyzeFoodText,
   FoodInputGuardError,
@@ -38,7 +38,7 @@ export async function resolveFoodTextToNutrition(params: {
   const activeKey =
     params.apiKey !== undefined
       ? params.apiKey
-      : await getStoredGeminiApiKey();
+      : await getStoredApiKey("gemini");
 
   if (activeKey && activeKey.trim()) {
     try {

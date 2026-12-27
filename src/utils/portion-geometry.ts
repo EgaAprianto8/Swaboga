@@ -19,7 +19,6 @@ export interface PhotoMasks {
 }
 
 export type SegmentPhoto = (
-  base64: string,
   boxes: readonly PhotoBox[]
 ) => Promise<PhotoMasks>;
 
@@ -228,7 +227,7 @@ function findPlate(
 export async function measureFoods(
   foods: readonly PhotographedFood[],
   plates: readonly PhotoBox[],
-  segment: (boxes: readonly PhotoBox[]) => Promise<PhotoMasks>,
+  segment: SegmentPhoto,
   camera?: CameraPose
 ): Promise<(MeasuredWeight | undefined)[]> {
   const nothing = foods.map(() => undefined);

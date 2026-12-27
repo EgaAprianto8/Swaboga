@@ -7,8 +7,8 @@ import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import {
-  openGeminiApiKeyPage,
-  saveStoredGeminiApiKey,
+  openApiKeyPage,
+  saveStoredApiKey,
 } from "@/services/api-key-storage";
 import { radius } from "@/theme";
 import { triggerSuccessHaptic } from "@/utils/haptics";
@@ -29,7 +29,7 @@ export function ApiKeyCard({ onSaved }: { onSaved: (key: string) => void }) {
     setSaving(true);
     setErrorText(null);
     try {
-      await saveStoredGeminiApiKey(key);
+      await saveStoredApiKey("gemini", key);
       triggerSuccessHaptic();
       onSaved(key);
     } catch (err) {
@@ -67,7 +67,7 @@ export function ApiKeyCard({ onSaved }: { onSaved: (key: string) => void }) {
         title="Ambil key gratis di Google AI Studio"
         variant="ghost"
         size="sm"
-        onPress={() => void openGeminiApiKeyPage()}
+        onPress={() => void openApiKeyPage("gemini")}
       />
     </View>
   );

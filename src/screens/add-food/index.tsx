@@ -31,7 +31,7 @@ import { useLogTarget } from "@/hooks/use-log-target";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
-import { getStoredGeminiApiKey } from "@/services/api-key-storage";
+import { getStoredApiKey } from "@/services/api-key-storage";
 import { resolveFoodTextToNutrition } from "@/services/food-text-resolver";
 import { radius } from "@/theme";
 import type {
@@ -128,7 +128,7 @@ export function AddFoodScreen({
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      getStoredGeminiApiKey()
+      getStoredApiKey("gemini")
         .then((stored) => {
           if (active) setApiKey(stored);
         })

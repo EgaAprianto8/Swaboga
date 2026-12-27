@@ -4,7 +4,7 @@
 
 - Berat nasi, bahan pokok lain, dan lauk hewani goreng kini ikut dihitung dari luasnya di foto, dengan piring makan sebagai pembanding ukuran
 - Tanpa piring di foto, ukurannya diperkirakan dari kamera dan kemiringan HP
-- Penghitungan luas berjalan di HP, tanpa mengirim foto ke layanan lain
+- Penghitungan luas memakai SAM 3 di Roboflow: isi API key gratisnya di Pengaturan, lalu foto juga dikirim ke sana. Tanpa key, berat memakai perkiraan AI seperti biasa
 
 ## 1.2.1
 

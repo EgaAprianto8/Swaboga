@@ -44,12 +44,17 @@ import { useCameraTilt } from "@/hooks/use-camera-tilt";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
-import { getStoredGeminiApiKey } from "@/services/api-key-storage";
+import { getStoredApiKey } from "@/services/api-key-storage";
+import { getFocalRatio } from "@/services/camera-lens";
 import {
   analyzeFoodPhoto,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
-import { getFocalRatio, segmentPhoto } from "@/services/food-segmenter";
+import {
+  SegmenterAccountError,
+  segmentPhoto,
+} from "@/services/food-segmenter";
+import { resizeForSegmenter } from "@/services/photo-resize";
 import { CAMERA, radius } from "@/theme";
 import type { MealType } from "@/types/nutrition";
 import { MAX_PHOTO_CONTEXT_LENGTH } from "@/utils/ai-guard";
@@ -58,7 +63,7 @@ import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { parseMealParamOrDefault } from "@/utils/my-foods";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatNumber } from "@/utils/number";
-import type { CameraPose } from "@/utils/portion-geometry";
+import type { CameraPose, PhotoBox } from "@/utils/portion-geometry";
 
 import { BarcodeModeView } from "./barcode-mode-view";
 
@@ -105,6 +110,7 @@ export function FoodScannerScreen({
   const [torch, setTorch] = useState(false);
 
   const [apiKey, setApiKey] = useState<string | null>(null);
+  const [segmenterKey, setSegmenterKey] = useState<string | null>(null);
   const [keyLoading, setKeyLoading] = useState(true);
 
   const [mealType, setMealType] = useState<MealType>(() =>
@@ -125,9 +131,13 @@ export function FoodScannerScreen({
       let active = true;
       (async () => {
         setKeyLoading(true);
-        const stored = await getStoredGeminiApiKey();
+        const [gemini, roboflow] = await Promise.all([
+          getStoredApiKey("gemini"),
+          getStoredApiKey("roboflow"),
+        ]);
         if (active) {
-          setApiKey(stored);
+          setApiKey(gemini);
+          setSegmenterKey(roboflow);
           setKeyLoading(false);
         }
       })();
@@ -169,6 +179,19 @@ export function FoodScannerScreen({
     return () => sub.remove();
   }, [openedFromWidget]);
 
+  const outlineFoods = async (
+    key: string,
+    uri: string,
+    boxes: readonly PhotoBox[]
+  ) => {
+    try {
+      return await segmentPhoto(key, await resizeForSegmenter(uri), boxes);
+    } catch (err) {
+      if (err instanceof SegmenterAccountError) showToast(err.message, "error");
+      throw err;
+    }
+  };
+
   const runAnalysis = async (
     image: SelectedImageState,
     hint: string,
@@ -185,7 +208,9 @@ export function FoodScannerScreen({
         mimeType: image.mimeType,
         userContext: hint,
         mealType,
-        segmentPhoto,
+        segmentPhoto: segmenterKey
+          ? (boxes) => outlineFoods(segmenterKey, image.uri, boxes)
+          : undefined,
         camera: image.camera,
       });
       if (!result.isFood || result.items.length === 0) {
