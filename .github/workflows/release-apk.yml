@@ -65,7 +65,10 @@ jobs:
 
       - name: Build
         working-directory: android
-        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        # The default 2 GB heap makes R8 crawl or fail.
+        run: >-
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+          "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g"
 
       - name: Check the signing certificate
         run: |
