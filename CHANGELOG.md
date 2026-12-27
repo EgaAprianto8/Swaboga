@@ -1,5 +1,11 @@
 # Riwayat versi
 
+## 1.3.0
+
+- Berat nasi, bahan pokok lain, dan lauk hewani goreng kini ikut dihitung dari luasnya di foto, dengan piring makan sebagai pembanding ukuran
+- Tanpa piring di foto, ukurannya diperkirakan dari kamera dan kemiringan HP
+- Penghitungan luas berjalan di HP, tanpa mengirim foto ke layanan lain
+
 ## 1.2.1
 
 - AI foto kini membawa pustaka makanan Indonesia berisi contoh gizi dan berat porsi, juga saat Anda tidak mengetik keterangan
