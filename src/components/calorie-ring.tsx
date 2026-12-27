@@ -7,14 +7,17 @@ import { formatNumber } from "@/utils/number";
 
 interface CalorieRingProps {
   consumed: number;
-  target: number;
+  /** Without a target the ring is full and only shows the macros. */
+  target: number | null;
   proteinG: number;
   carbsG: number;
   fatG: number;
   size?: number;
+  stroke?: number;
+  /** What the number in the middle says. */
+  center?: "remaining" | "consumed";
 }
 
-const STROKE = 22;
 const GAP = 3;
 
 /**
@@ -28,13 +31,16 @@ export function CalorieRing({
   carbsG,
   fatG,
   size = 184,
+  stroke = 22,
+  center: centerValue = "remaining",
 }: CalorieRingProps) {
-  const remaining = target - consumed;
+  const goal = target ?? consumed;
+  const remaining = goal - consumed;
   const center = size / 2;
-  const radius = (size - STROKE) / 2 - 2;
+  const radius = (size - stroke) / 2 - 2;
   const circumference = 2 * Math.PI * radius;
   const filled =
-    circumference * Math.min(1, Math.max(0, consumed / Math.max(1, target)));
+    circumference * Math.min(1, Math.max(0, consumed / Math.max(1, goal)));
 
   const energy = [
     { color: ON_HEAD.protein, kcal: proteinG * 4 },
@@ -60,7 +66,11 @@ export function CalorieRing({
   return (
     <View
       accessible
-      accessibilityLabel={`Sudah ${formatNumber(consumed)} dari ${formatNumber(target)} kkal`}
+      accessibilityLabel={
+        target === null
+          ? `Sudah ${formatNumber(consumed)} kkal`
+          : `Sudah ${formatNumber(consumed)} dari ${formatNumber(target)} kkal`
+      }
       style={{ width: size, height: size }}
     >
       <Svg width={size} height={size}>
@@ -69,7 +79,7 @@ export function CalorieRing({
           cy={center}
           r={radius}
           stroke={ON_HEAD.track}
-          strokeWidth={STROKE}
+          strokeWidth={stroke}
           fill="none"
         />
         {arcs.map((arc) =>
@@ -80,7 +90,7 @@ export function CalorieRing({
               cy={center}
               r={radius}
               stroke={arc.color}
-              strokeWidth={STROKE}
+              strokeWidth={stroke}
               fill="none"
               strokeDasharray={`${Math.max(1, arc.length - GAP)} ${circumference}`}
               strokeDashoffset={-arc.start}
@@ -90,11 +100,21 @@ export function CalorieRing({
         )}
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.center]}>
-        <ThemedText style={styles.value}>
-          {formatNumber(Math.abs(remaining))}
-        </ThemedText>
+        {centerValue === "consumed" ? (
+          <ThemedText variant="section" style={{ color: ON_HEAD.text }}>
+            {formatNumber(consumed)}
+          </ThemedText>
+        ) : (
+          <ThemedText style={styles.value}>
+            {formatNumber(Math.abs(remaining))}
+          </ThemedText>
+        )}
         <ThemedText variant="caption" style={{ color: ON_HEAD.muted }}>
-          {remaining < 0 ? "kkal lebih" : "kkal lagi"}
+          {centerValue === "consumed"
+            ? "kkal"
+            : remaining < 0
+              ? "kkal lebih"
+              : "kkal lagi"}
         </ThemedText>
       </View>
     </View>

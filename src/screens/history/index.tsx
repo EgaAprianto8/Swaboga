@@ -244,6 +244,10 @@ export function HistoryScreen() {
             title={formatDisplayDate(calendarDateKey, todayKey)}
             logs={inspectedLogs}
             waterMl={inspectedWaterMl}
+            targetCalories={
+              getGoalOn(calendarDateKey)?.dailyCalories ?? null
+            }
+            isToday={calendarDateKey === todayKey}
             goal={
               <DayGoal
                 key={calendarDateKey}

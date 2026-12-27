@@ -9,6 +9,7 @@
 - Defisit dan surplus kini dihitung dari berat badan dan kecepatan pilihan (Santai, Sedang, Cepat), lengkap dengan perkiraan tanggal target tercapai
 - Berat yang dicatat rutin kini dibandingkan dengan perkiraan. Kalau meleset, Kaloop memberi tahu dan Anda memilih: ubah aktivitas, sesuaikan target kalori, atau biarkan
 - Riwayat menilai tiap hari dengan tujuan dan target yang berlaku saat itu, bukan yang terbaru, dan tujuan hari-hari lama bisa diisi sendiri
+- Detail tiap hari di Riwayat tampil lebih ringkas: cincin nutrisi, tujuan hari itu, dan gambar makanan per waktu makan
 
 ## 1.4.0
 
