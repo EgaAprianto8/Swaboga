@@ -95,6 +95,19 @@ export function canStepDown(food: AdjustableFood): boolean {
   return portion.quantity > stepFor(portion);
 }
 
+/** Swaps the food for another one the photo could show and keeps the weight. */
+export function chooseFood(
+  food: AdjustableFood,
+  choice: AnalyzedFoodItem
+): AdjustableFood {
+  const grams = food.base.estimatedGrams * food.scale;
+  return {
+    base: choice,
+    scale: choice.estimatedGrams > 0 ? grams / choice.estimatedGrams : 1,
+    portionLabel: food.portionLabel,
+  };
+}
+
 /** Sets the weight and scales the nutrition to match. */
 export function setWeight(food: AdjustableFood, grams: number): AdjustableFood {
   const next = Math.round(Math.min(MAX_GRAMS, Math.max(1, grams)));

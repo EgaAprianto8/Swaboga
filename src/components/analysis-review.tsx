@@ -6,6 +6,7 @@ import {
   ErrorNote,
   IconButton,
   PortionFactorSelector,
+  Segmented,
   TextLink,
 } from "@/components/controls";
 import { Icon } from "@/components/icon";
@@ -25,6 +26,7 @@ import type { FoodSource, MealType } from "@/types/nutrition";
 import { MAX_FOOD_TEXT_LENGTH } from "@/utils/ai-guard";
 import {
   canStepDown,
+  chooseFood,
   setNutrient,
   setWeight,
   stepPortion,
@@ -145,6 +147,14 @@ function ReviewItem({
   const { palette } = useAppTheme();
   const [editing, setEditing] = useState(false);
   const item = toItem(entry.food, plateFactor);
+  const { base, scale } = entry.food;
+  const untouched = scale === 1 && entry.food.portionLabel === base.portionLabel;
+  const checkText =
+    base.check === "nutrition"
+      ? "cek gizinya"
+      : base.check === "portion" && untouched
+        ? "cek porsinya"
+        : null;
   const portion = item.portionLabel.replace(/\s*\([^)]*\)\s*$/, "");
 
   return (
@@ -171,6 +181,11 @@ function ReviewItem({
               {item.estimatedGrams > 0
                 ? `, ${formatNumber(item.estimatedGrams)} g`
                 : ""}
+              {checkText ? (
+                <ThemedText variant="caption" style={{ color: palette.danger }}>
+                  , {checkText}
+                </ThemedText>
+              ) : null}
             </ThemedText>
             <Icon
               name={open ? "up" : "down"}
@@ -198,6 +213,23 @@ function ReviewItem({
           onPress={() => review.update(entry.key, (food) => stepPortion(food, 1))}
         />
       </View>
+
+      {entry.options ? (
+        <Segmented
+          options={entry.options.map((option) => ({
+            value: option.name,
+            label: option.name,
+          }))}
+          value={base.name}
+          onChange={(name) => {
+            const choice = entry.options?.find((option) => option.name === name);
+            if (choice) {
+              review.update(entry.key, (food) => chooseFood(food, choice));
+            }
+          }}
+          style={styles.options}
+        />
+      ) : null}
 
       {open ? (
         <View style={styles.details}>
@@ -540,6 +572,9 @@ const styles = StyleSheet.create({
     width: 82,
     fontWeight: "700",
     textAlign: "center",
+  },
+  options: {
+    paddingBottom: 12,
   },
   details: {
     paddingBottom: 8,

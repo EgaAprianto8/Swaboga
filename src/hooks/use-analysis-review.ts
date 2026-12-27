@@ -16,6 +16,8 @@ export interface ReviewEntry {
   key: number;
   food: AdjustableFood;
   source: FoodSource;
+  /** Foods this item could be, when the photo leaves room for doubt. */
+  options?: readonly AnalyzedFoodItem[];
 }
 
 let nextKey = 0;
@@ -28,6 +30,7 @@ function toEntries(
     key: nextKey++,
     food: toAdjustable(item),
     source,
+    options: item.alternatives && [item, ...item.alternatives],
   }));
 }
 

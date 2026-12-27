@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  chooseFood,
   canStepDown,
   formatQuantity,
   parsePortion,
@@ -100,4 +101,22 @@ test("the whole-plate factor reaches the label and every figure", () => {
   assert.equal(doubled.estimatedGrams, 300);
   const loose = toAdjustable({ ...rice, portionLabel: "secukupnya" });
   assert.equal(toItem(loose, 0.5).portionLabel, "½ × secukupnya");
+});
+
+test("chooseFood keeps the weight the user already set", () => {
+  const fried = {
+    name: "Ayam goreng",
+    portionLabel: "1 potong",
+    estimatedGrams: 100,
+    calories: 260,
+    proteinG: 25,
+    carbsG: 4,
+    fatG: 16,
+  };
+  const grilled = { ...fried, name: "Ayam bakar", calories: 190 };
+  const chosen = chooseFood(stepPortion(toAdjustable(fried), 1), grilled);
+  assert.equal(toItem(chosen).name, "Ayam bakar");
+  assert.equal(toItem(chosen).estimatedGrams, 150);
+  assert.equal(toItem(chosen).calories, 285);
+  assert.equal(toItem(chosen).portionLabel, "1½ potong");
 });

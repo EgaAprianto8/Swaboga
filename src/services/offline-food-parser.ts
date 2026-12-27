@@ -240,7 +240,7 @@ const NOT_AS_SERVED_WORDS = [
  * Finds the closest TKPI row that is eaten the way it is listed. Tea leaves or
  * coffee powder scaled to a full glass would add hundreds of calories.
  */
-function findServedFood(query: string): TkpiFoodItem | undefined {
+export function findServedFood(query: string): TkpiFoodItem | undefined {
   const queryLower = query.toLowerCase();
   return searchTkpiFoods(query, "Semua", 10).find((item) => {
     const nameLower = item.name.toLowerCase();
