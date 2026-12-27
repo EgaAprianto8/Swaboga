@@ -5,6 +5,7 @@
 - Masuk dengan Google untuk mencadangkan catatan secara otomatis dan memulihkannya di HP baru
 - Foto dan API key tidak ikut dicadangkan, dan cadangan bisa dihapus kapan saja di Pengaturan
 - Kabar versi baru lewat notifikasi dan Beranda, bisa dimatikan di Pengaturan
+- Target berat dan tujuan kini selalu sejalan: mengubah target berat langsung menyesuaikan tujuan dan target kalori, juga untuk profil lama yang belum cocok
 
 ## 1.4.0
 
