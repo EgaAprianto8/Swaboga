@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { MASK_SIZE, type PhotoBox } from "../utils/portion-geometry";
 import {
+  applyMeasuredWeights,
   checkEstimatedFoods,
   type EstimatedFood,
   PHOTO_INSTRUCTION,
@@ -135,4 +137,55 @@ test("checkEstimatedFoods asks again when a food does not fit its group", async 
 test("PHOTO_INSTRUCTION carries the library with every photo", () => {
   assert.match(PHOTO_INSTRUCTION, /PUSTAKA MAKANAN INDONESIA/);
   assert.match(PHOTO_INSTRUCTION, /- hewani_goreng: /);
+});
+
+/** Fills each box completely, on a square photo. */
+const segmentBoxes = async (boxes: readonly PhotoBox[]) => ({
+  width: 1000,
+  height: 1000,
+  masks: boxes.map(([left, top, right, bottom]) =>
+    Uint8Array.from({ length: MASK_SIZE ** 2 }, (_, cell) => {
+      const x = ((cell % MASK_SIZE) + 0.5) / MASK_SIZE;
+      const y = (Math.floor(cell / MASK_SIZE) + 0.5) / MASK_SIZE;
+      return x > left && x < right && y > top && y < bottom ? 1 : 0;
+    })
+  ),
+});
+const PLATE: PhotoBox = [0.1, 0.1, 0.9, 0.9];
+
+test("measured rice changes weight, calories and portion together", async () => {
+  const rice: EstimatedFood = {
+    ...RICE,
+    group: "pokok",
+    box: [0.2, 0.2, 0.8, 0.8],
+  };
+  const [food] = await applyMeasuredWeights([rice], [PLATE], segmentBoxes);
+  assert.ok(food.estimatedGrams > 200 && food.estimatedGrams < 300);
+  assert.equal(food.portionLabel, `${food.estimatedGrams} g`);
+  assert.ok(
+    Math.abs(food.calories / food.estimatedGrams - RICE.calories / 150) < 0.01
+  );
+});
+
+test("a small difference or an unmeasurable food keeps the estimate", async () => {
+  const rice: EstimatedFood = {
+    ...RICE,
+    group: "pokok",
+    box: [0.29, 0.29, 0.71, 0.71],
+  };
+  const soup: EstimatedFood = { ...CHICKEN, group: "berkuah", box: PLATE };
+  assert.deepEqual(
+    await applyMeasuredWeights([rice, soup], [PLATE], segmentBoxes),
+    [rice, soup]
+  );
+});
+
+test("a weight far from the measurement is marked for checking", async () => {
+  const rice: EstimatedFood = {
+    ...RICE,
+    group: "pokok",
+    box: [0.42, 0.42, 0.58, 0.58],
+  };
+  const [food] = await applyMeasuredWeights([rice], [PLATE], segmentBoxes);
+  assert.equal(food.check, "portion");
 });

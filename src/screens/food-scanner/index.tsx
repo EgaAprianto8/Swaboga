@@ -40,6 +40,7 @@ import { Icon } from "@/components/icon";
 import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useAnalysisReview } from "@/hooks/use-analysis-review";
+import { useCameraTilt } from "@/hooks/use-camera-tilt";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
@@ -48,6 +49,7 @@ import {
   analyzeFoodPhoto,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
+import { getFocalRatio, segmentPhoto } from "@/services/food-segmenter";
 import { CAMERA, radius } from "@/theme";
 import type { MealType } from "@/types/nutrition";
 import { MAX_PHOTO_CONTEXT_LENGTH } from "@/utils/ai-guard";
@@ -56,6 +58,7 @@ import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { parseMealParamOrDefault } from "@/utils/my-foods";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatNumber } from "@/utils/number";
+import type { CameraPose } from "@/utils/portion-geometry";
 
 import { BarcodeModeView } from "./barcode-mode-view";
 
@@ -63,6 +66,7 @@ interface SelectedImageState {
   uri: string;
   base64: string;
   mimeType: string;
+  camera?: CameraPose;
 }
 
 const MAX_PHOTO_CHIPS = 4;
@@ -110,6 +114,7 @@ export function FoodScannerScreen({
   const [selectedImage, setSelectedImage] = useState<SelectedImageState | null>(
     null
   );
+  const getTilt = useCameraTilt(scanMode === "photo" && !selectedImage);
   const [capturing, setCapturing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -180,6 +185,8 @@ export function FoodScannerScreen({
         mimeType: image.mimeType,
         userContext: hint,
         mealType,
+        segmentPhoto,
+        camera: image.camera,
       });
       if (!result.isFood || result.items.length === 0) {
         setErrorText(
@@ -241,6 +248,8 @@ export function FoodScannerScreen({
 
     if (permission?.granted && cameraRef.current) {
       setCapturing(true);
+      const tilt = getTilt();
+      const focalRatio = getFocalRatio();
       try {
         const photo = await cameraRef.current.takePictureAsync({
           quality: 0.7,
@@ -254,6 +263,10 @@ export function FoodScannerScreen({
           uri: photo.uri,
           base64: stripBase64DataPrefix(rawBase64),
           mimeType: photo.format === "png" ? "image/png" : "image/jpeg",
+          camera:
+            focalRatio !== undefined && tilt !== undefined
+              ? { focalRatio, tilt }
+              : undefined,
         };
         setSelectedImage(img);
         if (apiKey) await runAnalysis(img, contextHint, apiKey);

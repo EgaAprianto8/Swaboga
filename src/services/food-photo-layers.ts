@@ -13,6 +13,13 @@ import {
   type NutritionPer100g,
   toPer100g,
 } from "../utils/nutrition-guard";
+import {
+  type CameraPose,
+  measureFoods,
+  type PhotoBox,
+  type PhotoMasks,
+  weightFactor,
+} from "../utils/portion-geometry";
 import type { AnalyzedFoodItem } from "./food-photo-analyzer";
 import { findServedFood } from "./offline-food-parser";
 
@@ -36,10 +43,19 @@ const LIBRARY_INSTRUCTION = [
   "4. Daftar contoh tidak lengkap. Makanan lain, termasuk makanan luar negeri, tetap ditulis dengan nama sebenarnya dan jangan dipaksa menjadi salah satu contoh.",
 ].join("\n");
 
+/** The app measures the foods inside these boxes itself, see measureFoods. */
+const LOCATION_INSTRUCTION = [
+  "LETAK DI FOTO. Setelah berat dan gizi selesai dihitung, tandai letaknya untuk diukur aplikasi:",
+  "1. box_2d setiap item adalah [ymin, xmin, ymax, xmax] dari 0 sampai 1000, pas mengelilingi item itu saja tanpa piring dan tanpa lauk lain.",
+  "2. inBowl bernilai true jika item berada di mangkuk, gelas, atau wadah yang dalam.",
+  "3. plates berisi box_2d piring makan datar yang seluruh tepinya terlihat. Jangan masukkan mangkuk, piring kecil, atau nampan. Kosongkan jika tidak ada.",
+].join("\n");
+
 /** What the AI does, how it uses the library, and the library itself. */
 export const PHOTO_INSTRUCTION = [
   ESTIMATE_INSTRUCTION,
   LIBRARY_INSTRUCTION,
+  LOCATION_INSTRUCTION,
   FOOD_LIBRARY_TEXT,
 ].join("\n\n");
 
@@ -54,6 +70,14 @@ export const PHOTO_ALTERNATIVES_SCHEMA = {
   items: { type: "string" },
   description:
     "Satu nama lain yang sama mungkinnya, misalnya ayam bakar untuk ayam goreng. Kosongkan jika yakin.",
+} as const;
+
+export const PHOTO_BOX_SCHEMA = {
+  type: "array",
+  items: { type: "integer" },
+  minItems: 4,
+  maxItems: 4,
+  description: "[ymin, xmin, ymax, xmax] dari 0 sampai 1000.",
 } as const;
 
 export const NUTRITION_SCHEMA = {
@@ -95,6 +119,8 @@ export const NUTRITION_INSTRUCTION = [
 export type EstimatedFood = AnalyzedFoodItem & {
   group?: FoodGroupId;
   otherName?: string;
+  box?: PhotoBox;
+  inBowl?: boolean;
 };
 
 function toRecords(value: unknown): Record<string, unknown>[] {
@@ -187,6 +213,37 @@ function buildNutritionPrompt(
   ].join("\n\n");
 }
 
+/** A smaller correction is within the error of the measurement. */
+const MIN_WEIGHT_CHANGE = 0.1;
+/** The AI and the measurement disagree this much when one of them is wrong. */
+const MAX_DISAGREEMENT = 2.5;
+
+/** Corrects the weights with the area each food covers in the photo. */
+export async function applyMeasuredWeights(
+  foods: readonly EstimatedFood[],
+  plates: readonly PhotoBox[],
+  segment: (boxes: readonly PhotoBox[]) => Promise<PhotoMasks>,
+  camera?: CameraPose
+): Promise<EstimatedFood[]> {
+  const weights = await measureFoods(foods, plates, segment, camera);
+  return foods.map((food, index) => {
+    const measured = weights[index];
+    if (!measured) return food;
+    const factor = weightFactor(food.estimatedGrams, measured);
+    if (Math.abs(factor - 1) < MIN_WEIGHT_CHANGE) return food;
+    const estimatedGrams = Math.round((food.estimatedGrams * factor) / 5) * 5;
+    const ratio = measured.grams / food.estimatedGrams;
+    return {
+      ...food,
+      ...applyNutrition(
+        { ...food, portionLabel: `${estimatedGrams} g`, estimatedGrams },
+        toPer100g(food)
+      ),
+      ...(Math.max(ratio, 1 / ratio) > MAX_DISAGREEMENT && { check: "portion" }),
+    };
+  });
+}
+
 /**
  * Checks the foods estimated from a photo. Figures that look wrong and other
  * possible names are looked up together in one extra request. Without a better
@@ -222,7 +279,7 @@ export async function checkEstimatedFoods(
   }
 
   return foods.map((estimate) => {
-    const { group, otherName, ...food } = estimate;
+    const { group, otherName, box: _box, inBowl: _inBowl, ...food } = estimate;
     let item: AnalyzedFoodItem = food;
     if (findFoodIssue(estimate)) {
       const answer = answers.get(keyOf(food.name));

@@ -13,11 +13,19 @@ import { MEAL_OPTIONS } from "../utils/nutrition";
 import { guardAnalyzedItem } from "../utils/nutrition-guard";
 import type { MealType } from "../types/nutrition";
 import {
+  type CameraPose,
+  type PhotoBox,
+  readBox,
+  type SegmentPhoto,
+} from "../utils/portion-geometry";
+import {
+  applyMeasuredWeights,
   checkEstimatedFoods,
   type EstimatedFood,
   NUTRITION_INSTRUCTION,
   NUTRITION_SCHEMA,
   PHOTO_ALTERNATIVES_SCHEMA,
+  PHOTO_BOX_SCHEMA,
   PHOTO_GROUP_SCHEMA,
   PHOTO_INSTRUCTION,
   readOtherName,
@@ -66,6 +74,9 @@ export interface AnalyzeFoodPhotoParams {
   mimeType?: string;
   userContext?: string;
   mealType?: MealType;
+  /** Outlines foods in the photo, so their weight can be measured. */
+  segmentPhoto?: SegmentPhoto;
+  camera?: CameraPose;
 }
 
 export interface AnalyzeFoodTextParams {
@@ -148,11 +159,21 @@ const PHOTO_ANALYSIS_SCHEMA = {
           ...FOOD_ITEM_SCHEMA.properties,
           group: PHOTO_GROUP_SCHEMA,
           alternatives: PHOTO_ALTERNATIVES_SCHEMA,
+          box_2d: PHOTO_BOX_SCHEMA,
+          inBowl: { type: "boolean" },
         },
-        required: [...FOOD_ITEM_SCHEMA.required, "group", "alternatives"],
+        required: [
+          ...FOOD_ITEM_SCHEMA.required,
+          "group",
+          "alternatives",
+          "box_2d",
+          "inBowl",
+        ],
       },
     },
+    plates: { type: "array", items: PHOTO_BOX_SCHEMA },
   },
+  required: [...FOOD_ANALYSIS_SCHEMA.required, "plates"],
 } as const;
 
 const TEXT_SYSTEM_INSTRUCTION =
@@ -160,6 +181,7 @@ const TEXT_SYSTEM_INSTRUCTION =
 
 const MAX_ITEMS_PER_ANALYSIS = 20;
 const MAX_ITEM_GRAMS = 5_000;
+const MAX_PLATES = 3;
 const textAiLimiter = new AiRequestLimiter<FoodPhotoAnalysisResult>();
 const photoAiLimiter = new AiRequestLimiter<FoodPhotoAnalysisResult>(
   5_000,
@@ -267,6 +289,7 @@ export function buildTkpiReferenceHints(
 
 type FoodEstimate = Omit<FoodPhotoAnalysisResult, "items"> & {
   items: EstimatedFood[];
+  plates: PhotoBox[];
 };
 
 function parseEstimate(rawText: string): FoodEstimate {
@@ -329,6 +352,8 @@ function parseEstimate(rawText: string): FoodEstimate {
         fatG: round1(clampRange(item.fatG, 0, 500, 0)),
         group: isFoodGroupId(item.group) ? item.group : undefined,
         otherName: readOtherName(name, item.alternatives),
+        box: readBox(item.box_2d),
+        inBowl: item.inBowl === true,
       };
     })
     .filter((item) => item.calories > 0 || item.estimatedGrams > 0);
@@ -339,15 +364,25 @@ function parseEstimate(rawText: string): FoodEstimate {
     confidence,
     notes,
     items,
+    plates: (Array.isArray(parsed.plates) ? parsed.plates : [])
+      .slice(0, MAX_PLATES)
+      .map(readBox)
+      .filter((plate) => plate !== undefined),
   };
 }
 
 export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResult {
-  const { items, ...estimate } = parseEstimate(rawText);
+  const { items, plates: _plates, ...estimate } = parseEstimate(rawText);
   return {
     ...estimate,
-    items: items.map(({ group: _group, otherName: _otherName, ...item }) =>
-      guardAnalyzedItem(item)
+    items: items.map(
+      ({
+        group: _group,
+        otherName: _otherName,
+        box: _box,
+        inBowl: _inBowl,
+        ...item
+      }) => guardAnalyzedItem(item)
     ),
   };
 }
@@ -514,6 +549,8 @@ export async function analyzeFoodPhoto({
   mimeType = "image/jpeg",
   userContext,
   mealType,
+  segmentPhoto,
+  camera,
 }: AnalyzeFoodPhotoParams): Promise<FoodPhotoAnalysisResult> {
   const cleanBase64 = stripBase64DataPrefix(base64Image);
   if (!cleanBase64) {
@@ -561,8 +598,22 @@ export async function analyzeFoodPhoto({
       },
     ],
   });
-  const estimate = parseEstimate(rawText);
-  const items = await checkEstimatedFoods(estimate.items, async (prompt) => {
+  const { plates, ...estimate } = parseEstimate(rawText);
+  let foods = estimate.items;
+  // An amount typed by the user is better than a measurement.
+  if (segmentPhoto && !/\d/.test(safeContext)) {
+    try {
+      foods = await applyMeasuredWeights(
+        foods,
+        plates,
+        (boxes) => segmentPhoto(cleanBase64, boxes),
+        camera
+      );
+    } catch {
+      // The weights the AI gave are still usable without the measurement.
+    }
+  }
+  const items = await checkEstimatedFoods(foods, async (prompt) => {
     const answer = await requestStructuredAnswer({
       apiKey,
       systemInstruction: NUTRITION_INSTRUCTION,
