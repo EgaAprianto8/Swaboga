@@ -90,6 +90,7 @@ export function OnboardingScreen() {
     activityLevel,
     goal,
     goalPace,
+    calorieAdjustment: 0,
   };
   const bodyIsValid = validateOnboardingStep(1, input) === null;
   const bmi = bodyIsValid

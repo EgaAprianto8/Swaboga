@@ -1,8 +1,14 @@
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { Button } from "@/components/button";
-import { ErrorNote, IconButton, SectionTitle } from "@/components/controls";
+import {
+  ErrorNote,
+  IconButton,
+  SectionTitle,
+  TextLink,
+} from "@/components/controls";
 import { ThemedInput } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useTodayKey } from "@/hooks/use-current-time";
@@ -20,6 +26,7 @@ import { estimateDaysToTarget } from "@/utils/goal";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { formatNumber, formatWeight, parseDecimalInput } from "@/utils/number";
 import { computeBmiSummary, GOAL_OPTIONS } from "@/utils/nutrition";
+import { describeReview, estimateDaysAtTrend } from "@/utils/target-review";
 
 const MIN_KG = 30;
 const MAX_KG = 250;
@@ -28,9 +35,10 @@ const BMI_MAX = 30;
 
 /** Weight entry with the BMI it leads to, shown before it is saved. */
 export function WeightTracker({ profile }: { profile: UserProfile }) {
+  const router = useRouter();
   const { palette } = useAppTheme();
   const { showToast } = useToast();
-  const { weightLogs, logWeight } = useSwaboga();
+  const { weightLogs, targetReview, logWeight } = useSwaboga();
   const todayKey = useTodayKey();
   // Null follows the saved weight until the user changes the figure.
   const [draft, setDraft] = useState<string | null>(null);
@@ -45,10 +53,21 @@ export function WeightTracker({ profile }: { profile: UserProfile }) {
   const toTarget =
     Math.round((shownWeight - profile.targetWeightKg) * 10) / 10;
 
-  const daysToTarget = estimateDaysToTarget({
-    ...profile,
-    weightKg: shownWeight,
-  });
+  // Once the weights prove the forecast wrong, the date follows the weights.
+  const daysToTarget = targetReview
+    ? estimateDaysAtTrend(
+        shownWeight,
+        profile.targetWeightKg,
+        targetReview.actualWeeklyKg
+      )
+    : estimateDaysToTarget({ ...profile, weightKg: shownWeight });
+
+  const weekStart = shiftDateKey(todayKey, -6);
+  const weighedDays = new Set(
+    weightLogs
+      .map((log) => log.dateKey)
+      .filter((dateKey) => dateKey >= weekStart)
+  ).size;
 
   const change = (next: string) => {
     setErrorText(null);
@@ -169,6 +188,23 @@ export function WeightTracker({ profile }: { profile: UserProfile }) {
           : ` Perkiraan tercapai ${formatFullDate(parseDateKey(shiftDateKey(todayKey, daysToTarget)))}.`}
       </ThemedText>
 
+      {targetReview ? (
+        <View style={styles.review}>
+          <ThemedText variant="subhead" style={styles.reviewText}>
+            {describeReview(profile.goal, targetReview)}.
+          </ThemedText>
+          <TextLink
+            title="Evaluasi"
+            trailingIcon="right"
+            onPress={() => router.push("/target-review")}
+          />
+        </View>
+      ) : weighedDays < 2 ? (
+        <ThemedText variant="caption" style={styles.hint}>
+          Catat 2–3 kali seminggu supaya target kalori bisa dievaluasi.
+        </ThemedText>
+      ) : null}
+
       {errorText ? <ErrorNote message={errorText} /> : null}
       <Button
         title={valid ? `Catat ${formatWeight(weight)} kg` : "Catat berat"}
@@ -253,6 +289,18 @@ const styles = StyleSheet.create({
   zoneLabel: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  review: {
+    marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  hint: {
+    marginBottom: 12,
+  },
+  reviewText: {
+    flex: 1,
   },
   bmi: {
     marginTop: 10,

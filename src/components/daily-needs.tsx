@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { SectionTitle, Segmented } from "@/components/controls";
+import { SectionTitle, Segmented, TextLink } from "@/components/controls";
 import { Icon } from "@/components/icon";
 import { ThemedText } from "@/components/themed-text";
+import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import type { UserProfile } from "@/types/nutrition";
 import { triggerSelectionHaptic } from "@/utils/haptics";
@@ -20,6 +21,7 @@ const MODES = [
 /** Daily targets. Each row opens to show how its figure was worked out. */
 export function DailyNeeds({ profile }: { profile: UserProfile }) {
   const { palette } = useAppTheme();
+  const { saveProfile } = useSwaboga();
   const [mode, setMode] = useState<ViewMode>("amount");
   const [openLabel, setOpenLabel] = useState<string | null>(null);
 
@@ -55,6 +57,7 @@ export function DailyNeeds({ profile }: { profile: UserProfile }) {
     (item) => item.value === profile.goalPace
   )?.label.toLowerCase();
   const offset = profile.dailyCalories - profile.tdee;
+  const adjustment = profile.calorieAdjustment;
   const kcal = (value: number) => `${formatNumber(Math.round(value))} kkal`;
 
   const rows: {
@@ -73,10 +76,14 @@ export function DailyNeeds({ profile }: { profile: UserProfile }) {
     {
       label: "TDEE",
       amount: kcal(profile.tdee),
-      ratio: activity
+      ratio: activity && adjustment === 0
         ? `${formatNumber(activity.multiplier, 3)} × BMR`
-        : kcal(profile.tdee),
-      note: `Energi yang dipakai sehari penuh dengan aktivitas ${(activity?.label ?? "harian").toLowerCase()}.`,
+        : `${Math.round((profile.tdee / profile.bmr) * 100)}% dari BMR`,
+      note:
+        `Energi yang dipakai sehari penuh dengan aktivitas ${(activity?.label ?? "harian").toLowerCase()}` +
+        (adjustment === 0
+          ? "."
+          : `, ${adjustment < 0 ? "dikurangi" : "ditambah"} ${kcal(Math.abs(adjustment))} dari evaluasi berat badan.`),
     },
     {
       label: "Target kalori",
@@ -151,6 +158,14 @@ export function DailyNeeds({ profile }: { profile: UserProfile }) {
               <ThemedText variant="caption" style={styles.note}>
                 {row.note}
               </ThemedText>
+            ) : null}
+            {open && row.label === "TDEE" && adjustment !== 0 ? (
+              <TextLink
+                title="Hapus penyesuaian"
+                onPress={() =>
+                  void saveProfile({ ...profile, calorieAdjustment: 0 })
+                }
+              />
             ) : null}
           </View>
         );

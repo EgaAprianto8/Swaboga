@@ -28,6 +28,7 @@ function makeProfile(
     activityLevel: "moderate",
     goal: "gain",
     goalPace: "medium",
+    calorieAdjustment: 0,
     ...values,
   };
   return {
@@ -35,6 +36,7 @@ function makeProfile(
     ...input,
     ...calculateNutritionTargets(input),
     updatedAt: updatedAt.toISOString(),
+    planSince: null,
   };
 }
 

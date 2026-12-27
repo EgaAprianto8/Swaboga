@@ -6,6 +6,8 @@
 - Foto dan API key tidak ikut dicadangkan, dan cadangan bisa dihapus kapan saja di Pengaturan
 - Kabar versi baru lewat notifikasi dan Beranda, bisa dimatikan di Pengaturan
 - Target berat dan tujuan kini selalu sejalan: mengubah target berat langsung menyesuaikan tujuan dan target kalori, juga untuk profil lama yang belum cocok
+- Defisit dan surplus kini dihitung dari berat badan dan kecepatan pilihan (Santai, Sedang, Cepat), lengkap dengan perkiraan tanggal target tercapai
+- Berat yang dicatat rutin kini dibandingkan dengan perkiraan. Kalau meleset, Kaloop memberi tahu dan Anda memilih: ubah aktivitas, sesuaikan target kalori, atau biarkan
 - Riwayat menilai tiap hari dengan tujuan dan target yang berlaku saat itu, bukan yang terbaru, dan tujuan hari-hari lama bisa diisi sendiri
 
 ## 1.4.0

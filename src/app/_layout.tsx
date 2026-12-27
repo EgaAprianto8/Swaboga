@@ -83,6 +83,13 @@ function RootNavigator() {
                   }}
                 />
                 <Stack.Screen
+                  name="target-review"
+                  options={{
+                    title: "Evaluasi target",
+                    headerShown: false,
+                  }}
+                />
+                <Stack.Screen
                   name="add-food"
                   options={{
                     title: "Catat makanan",

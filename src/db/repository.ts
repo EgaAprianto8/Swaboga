@@ -33,6 +33,7 @@ import { calculateNutritionTargets, DEFAULT_GOAL_PACE } from "@/utils/nutrition"
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
 import { CUSTOM_QUICK_FOODS_STORAGE_KEY } from "@/utils/quick-foods";
 import { REMINDER_SETTINGS_STORAGE_KEY } from "@/utils/reminders";
+import { continuePlan } from "@/utils/target-review";
 
 function applyFoodLogPatch(current: FoodLog, patch: FoodLogUpdateInput): FoodLog {
   return {
@@ -113,6 +114,8 @@ const SCHEMA_SQL = `
     activity_level TEXT NOT NULL,
     goal TEXT NOT NULL,
     goal_pace TEXT,
+    calorie_adjustment INTEGER,
+    plan_since TEXT,
     bmr INTEGER NOT NULL,
     tdee INTEGER NOT NULL,
     daily_calories INTEGER NOT NULL,
@@ -225,6 +228,8 @@ interface ProfileRow {
   goal: UserProfile["goal"];
   /** Null in profiles saved before 1.5.0. */
   goal_pace: UserProfile["goalPace"] | null;
+  calorie_adjustment: number | null;
+  plan_since: string | null;
   bmr: number;
   tdee: number;
   daily_calories: number;
@@ -288,6 +293,8 @@ function mapProfileRow(row: ProfileRow): UserProfile {
     activityLevel: row.activity_level,
     goal: row.goal,
     goalPace: row.goal_pace ?? DEFAULT_GOAL_PACE,
+    calorieAdjustment: row.calorie_adjustment ?? 0,
+    planSince: row.plan_since,
     bmr: row.bmr,
     tdee: row.tdee,
     dailyCalories: row.daily_calories,
@@ -299,11 +306,17 @@ function mapProfileRow(row: ProfileRow): UserProfile {
   };
 }
 
-function withResolvedGoal(input: ProfileInput): ProfileInput {
-  return {
-    ...input,
-    goal: resolveGoal(input.goal, input.weightKg, input.targetWeightKg),
+/** What a save really stores: the goal that fits the weights, and the plan it continues. */
+function withPlan(previous: UserProfile | null, profileInput: ProfileInput) {
+  const input = {
+    ...profileInput,
+    goal: resolveGoal(
+      profileInput.goal,
+      profileInput.weightKg,
+      profileInput.targetWeightKg
+    ),
   };
+  return { ...input, ...continuePlan(previous, input, getTodayDateKey()) };
 }
 
 function mapFoodLogRow(row: FoodLogRow): FoodLog {
@@ -430,16 +443,20 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
     async saveProfile(profileInput) {
       // The profile about to be replaced may not be in the history yet.
       await updateGoalHistory();
-      const input = withResolvedGoal(profileInput);
+      const { planSince, ...input } = withPlan(
+        await this.getProfile(),
+        profileInput
+      );
       const targets = calculateNutritionTargets(input);
       const now = new Date().toISOString();
 
       await db.runAsync(
         `INSERT INTO user_profile (
           id, name, gender, age, height_cm, weight_kg, target_weight_kg,
-          activity_level, goal, goal_pace, bmr, tdee, daily_calories,
+          activity_level, goal, goal_pace, calorie_adjustment, plan_since,
+          bmr, tdee, daily_calories,
           target_protein_g, target_carbs_g, target_fat_g, daily_water_ml, updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           gender = excluded.gender,
@@ -450,6 +467,8 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
           activity_level = excluded.activity_level,
           goal = excluded.goal,
           goal_pace = excluded.goal_pace,
+          calorie_adjustment = excluded.calorie_adjustment,
+          plan_since = excluded.plan_since,
           bmr = excluded.bmr,
           tdee = excluded.tdee,
           daily_calories = excluded.daily_calories,
@@ -468,6 +487,8 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
           input.activityLevel,
           input.goal,
           input.goalPace,
+          input.calorieAdjustment,
+          planSince,
           targets.bmr,
           targets.tdee,
           targets.dailyCalories,
@@ -484,6 +505,7 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
         id: 1,
         ...input,
         ...targets,
+        planSince,
         updatedAt: now,
       };
     },
@@ -856,6 +878,8 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
     alignProfileGoal({
       ...profile,
       goalPace: profile.goalPace ?? DEFAULT_GOAL_PACE,
+      calorieAdjustment: profile.calorieAdjustment ?? 0,
+      planSince: profile.planSince ?? null,
     });
 
   const updateGoalHistory = (data: WebSnapshot) => {
@@ -902,9 +926,12 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
       write(data);
     },
     async saveProfile(profileInput) {
-      const input = withResolvedGoal(profileInput);
       const data = read();
       updateGoalHistory(data);
+      const input = withPlan(
+        data.profile && toCurrentProfile(data.profile),
+        profileInput
+      );
       const targets = calculateNutritionTargets(input);
       const profile: UserProfile = {
         id: 1,
@@ -1166,8 +1193,14 @@ async function addMissingColumns(db: SQLite.SQLiteDatabase): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>(
     "PRAGMA table_info(user_profile)"
   );
-  if (!columns.some((column) => column.name === "goal_pace")) {
-    await db.execAsync("ALTER TABLE user_profile ADD COLUMN goal_pace TEXT");
+  const added = [
+    ["goal_pace", "TEXT"],
+    ["calorie_adjustment", "INTEGER"],
+    ["plan_since", "TEXT"],
+  ];
+  for (const [name, type] of added) {
+    if (columns.some((column) => column.name === name)) continue;
+    await db.execAsync(`ALTER TABLE user_profile ADD COLUMN ${name} ${type}`);
   }
 }
 

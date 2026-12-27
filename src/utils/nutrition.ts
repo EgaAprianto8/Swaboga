@@ -230,7 +230,11 @@ export function calculateTargetsWithOffset(
   const rawBmr =
     10 * safeWeight + 6.25 * safeHeight - 5 * safeAge + genderConstant;
   const bmr = Math.round(rawBmr);
-  const tdee = Math.round(rawBmr * getActivityMultiplier(input.activityLevel));
+  const tdee = Math.max(
+    bmr,
+    Math.round(rawBmr * getActivityMultiplier(input.activityLevel)) +
+      input.calorieAdjustment
+  );
 
   const rawTarget = tdee + calorieOffset;
   const minSafeFloor = input.gender === "male" ? 1400 : 1200;

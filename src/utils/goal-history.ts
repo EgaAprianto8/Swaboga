@@ -102,6 +102,7 @@ export function estimatePastGoal(
   const past = {
     ...profile,
     goal,
+    calorieAdjustment: 0,
     weightKg: lastWeight?.weightKg ?? profile.weightKg,
   };
   return toRecord(PAST_GOAL_KEY, {

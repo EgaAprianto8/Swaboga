@@ -38,6 +38,7 @@ import { computeWeeklyConsistencyStreak } from "@/utils/calendar";
 import {
   getRecentDateKeys,
   getTodayDateKey,
+  shiftDateKey,
   toLocalDateKey,
 } from "@/utils/date";
 import { findGoalOn, type GoalRecord } from "@/utils/goal-history";
@@ -58,9 +59,19 @@ import {
   removeCustomQuickFoodItem,
   upsertCustomQuickFood,
 } from "@/utils/quick-foods";
+import {
+  isReviewNoticeDue,
+  REVIEW_DISMISSED_STORAGE_KEY,
+  REVIEW_HISTORY_DAYS,
+  reviewTarget,
+  type TargetReview,
+} from "@/utils/target-review";
 import { syncSwabogaWidgetSnapshot } from "@/widgets/swaboga-daily-widget";
 import type { SwabogaWidgetSnapshot } from "@/widgets/swaboga-daily-widget.types";
 import { buildSwabogaWidgetSnapshot } from "@/widgets/swaboga-widget-mapper";
+
+/** Newest entries that the screens list. */
+const LISTED_WEIGHTS = 10;
 
 type StoreStatus = "loading" | "ready" | "error";
 
@@ -85,6 +96,10 @@ interface SwabogaContextValue {
   loggedDates: string[];
   weeklyStreak: number;
   weightLogs: WeightLog[];
+  /** How the weights differ from the forecast, or null when they do not. */
+  targetReview: TargetReview | null;
+  showReviewNotice: boolean;
+  dismissReviewNotice: () => Promise<void>;
   reminderSettings: ReminderSettings;
   todayReminderItems: PendingReminderItem[];
   pendingReminderCount: number;
@@ -149,7 +164,11 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   const [waterMl, setWaterMl] = useState<number>(0);
   const [recentTrends, setRecentTrends] = useState<DailyTrendPoint[]>([]);
   const [loggedDates, setLoggedDates] = useState<string[]>([]);
-  const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
+  const [allWeightLogs, setAllWeightLogs] = useState<WeightLog[]>([]);
+  const [reviewIntake, setReviewIntake] = useState<DailyTrendPoint[]>([]);
+  const [reviewDismissedOn, setReviewDismissedOn] = useState<string | null>(
+    null
+  );
   const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(
     () => createDefaultReminderSettings()
   );
@@ -170,8 +189,10 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
         trends,
         allDates,
         weights,
+        intake,
         rawReminders,
         rawCustomQuickFoods,
+        dismissedOn,
       ] = await Promise.all([
         repository.getProfile(),
         repository.getGoalHistory(),
@@ -180,9 +201,14 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
         repository.getWaterByDate(dateKey),
         repository.getRecentTrends(trendKeys),
         repository.getAllLoggedDates(),
-        repository.getWeightLogs(10),
+        repository.getWeightLogs(200),
+        repository.getTrendsInRange(
+          shiftDateKey(currentDayKey, -REVIEW_HISTORY_DAYS),
+          currentDayKey
+        ),
         repository.getSetting(REMINDER_SETTINGS_STORAGE_KEY),
         repository.getSetting(CUSTOM_QUICK_FOODS_STORAGE_KEY),
+        repository.getSetting(REVIEW_DISMISSED_STORAGE_KEY),
       ]);
 
       const resolvedTodayLogs =
@@ -203,7 +229,9 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       setWaterMl(water);
       setRecentTrends(trends);
       setLoggedDates(allDates);
-      setWeightLogs(weights);
+      setAllWeightLogs(weights);
+      setReviewIntake(intake);
+      setReviewDismissedOn(dismissedOn);
       setReminderSettings(parseReminderSettings(rawReminders));
       return true;
     },
@@ -418,6 +446,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
           activityLevel: profile.activityLevel,
           goal: profile.goal,
           goalPace: profile.goalPace,
+          calorieAdjustment: profile.calorieAdjustment,
         });
         if (saved.goal !== profile.goal) newGoal = saved.goal;
       }
@@ -427,6 +456,13 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     },
     [loadData, profile, repo]
   );
+
+  const dismissReviewNotice = useCallback(async () => {
+    const activeRepo = repo ?? (await getSwabogaRepository());
+    const today = getTodayDateKey();
+    await activeRepo.setSetting(REVIEW_DISMISSED_STORAGE_KEY, today);
+    setReviewDismissedOn(today);
+  }, [repo]);
 
   const getBarcodeProduct = useCallback(
     async (barcode: string) => {
@@ -502,6 +538,26 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
     () => summarizeDailyIntake(profile, foodLogs, waterMl),
     [profile, foodLogs, waterMl]
   );
+
+  const weightLogs = useMemo(
+    () => allWeightLogs.slice(0, LISTED_WEIGHTS),
+    [allWeightLogs]
+  );
+
+  const targetReview = useMemo(
+    () =>
+      profile &&
+      reviewTarget({
+        profile,
+        weightLogs: allWeightLogs,
+        dailyIntake: reviewIntake,
+        goalHistory,
+        todayKey,
+      }),
+    [allWeightLogs, goalHistory, profile, reviewIntake, todayKey]
+  );
+  const showReviewNotice =
+    targetReview !== null && isReviewNoticeDue(reviewDismissedOn, todayKey);
 
   const weeklyStreak = useMemo(
     () => computeWeeklyConsistencyStreak(loggedDates, todayKey),
@@ -579,6 +635,9 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       loggedDates,
       weeklyStreak,
       weightLogs,
+      targetReview,
+      showReviewNotice,
+      dismissReviewNotice,
       reminderSettings,
       todayReminderItems,
       pendingReminderCount,
@@ -621,6 +680,9 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       loggedDates,
       weeklyStreak,
       weightLogs,
+      targetReview,
+      showReviewNotice,
+      dismissReviewNotice,
       reminderSettings,
       todayReminderItems,
       pendingReminderCount,

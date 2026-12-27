@@ -19,6 +19,7 @@ import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
 import type { ActivityLevel, Gender, GoalPace } from "@/types/nutrition";
+import { getTodayDateKey } from "@/utils/date";
 import { triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
@@ -30,6 +31,7 @@ import {
   GOAL_OPTIONS,
 } from "@/utils/nutrition";
 import { validateOnboardingStep } from "@/utils/onboarding";
+import { continuePlan } from "@/utils/target-review";
 
 const GENDERS = [
   { value: "male", label: "Pria" },
@@ -72,7 +74,7 @@ function EditProfileForm() {
     profile,
     weightKg
   );
-  const input = {
+  const body = {
     name: name.trim() || "Pengguna Kaloop",
     gender,
     age: parseDecimalInput(age),
@@ -82,7 +84,11 @@ function EditProfileForm() {
     activityLevel,
     goal,
     goalPace,
+    calorieAdjustment: profile?.calorieAdjustment ?? 0,
   };
+  // Shows the same figures as saving would give.
+  const { calorieAdjustment } = continuePlan(profile, body, getTodayDateKey());
+  const input = { ...body, calorieAdjustment };
   const problem =
     validateOnboardingStep(1, input) ?? validateOnboardingStep(4, input);
   const bmi = problem ? null : computeBmiSummary(input.weightKg, input.heightCm);

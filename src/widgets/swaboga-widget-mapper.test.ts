@@ -21,6 +21,7 @@ test("buildSwabogaWidgetSnapshot computes day phase, calorie state, and dual bar
       activityLevel: "light",
       goal: "maintain",
       goalPace: "medium",
+      calorieAdjustment: 0,
       bmr: 1593,
       tdee: 2190,
       dailyCalories: 2000,
@@ -29,6 +30,7 @@ test("buildSwabogaWidgetSnapshot computes day phase, calorie state, and dual bar
       targetFatG: 67,
       dailyWaterMl: 2000,
       updatedAt: "2026-12-01T00:00:00.000Z",
+      planSince: null,
     },
     todayPoint: {
       dateKey: "2026-12-01",

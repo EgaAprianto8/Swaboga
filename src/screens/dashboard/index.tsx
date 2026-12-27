@@ -15,6 +15,7 @@ import { DayRing } from "@/components/day-ring";
 import { HeadStatusBar } from "@/components/head-status-bar";
 import { KaloopLogo } from "@/components/kaloop-logo";
 import { MealJournal } from "@/components/meal-journal";
+import { ReviewNotice } from "@/components/review-notice";
 import { ThemedText } from "@/components/themed-text";
 import { UpdateNotice } from "@/components/update-notice";
 import { WaterCard } from "@/components/water-card";
@@ -217,6 +218,7 @@ export function DashboardScreen() {
 
         <View style={[styles.content, { backgroundColor: palette.bg }]}>
           <UpdateNotice />
+          <ReviewNotice />
           <View>
             <SectionTitle
               title="Jurnal makan"

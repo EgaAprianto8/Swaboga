@@ -32,6 +32,8 @@ export interface ProfileInput {
   activityLevel: ActivityLevel;
   goal: GoalType;
   goalPace: GoalPace;
+  /** Daily calories added to the estimated need after comparing it with the weights. */
+  calorieAdjustment: number;
 }
 
 export interface CalorieTargetBreakdown {
@@ -46,6 +48,8 @@ export interface CalorieTargetBreakdown {
 
 export interface UserProfile extends ProfileInput, CalorieTargetBreakdown {
   id: number;
+  /** Day the current plan started. Null until the first save since 1.5.0. */
+  planSince: string | null;
   updatedAt: string;
 }
 

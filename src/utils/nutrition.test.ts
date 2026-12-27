@@ -19,6 +19,7 @@ test("calculateNutritionTargets computes realistic male maintain targets", () =>
     activityLevel: "moderate",
     goal: "maintain",
     goalPace: "medium",
+    calorieAdjustment: 0,
   });
 
   // Mifflin-St Jeor: 10*65 + 6.25*170 - 5*25 + 5 = 650 + 1062.5 - 125 + 5 = 1592.5 -> 1593
@@ -42,6 +43,7 @@ test("calculateNutritionTargets enforces safe floor on aggressive deficit", () =
     activityLevel: "sedentary",
     goal: "lose",
     goalPace: "medium",
+    calorieAdjustment: 0,
   });
 
   assert.ok(result.dailyCalories >= 1200);
@@ -61,6 +63,7 @@ test("summarizeDailyIntake computes totals and remaining calories", () => {
       activityLevel: "light",
       goal: "maintain",
       goalPace: "medium",
+      calorieAdjustment: 0,
       bmr: 1593,
       tdee: 2190,
       dailyCalories: 2190,
@@ -69,6 +72,7 @@ test("summarizeDailyIntake computes totals and remaining calories", () => {
       targetFatG: 66,
       dailyWaterMl: 2250,
       updatedAt: "2026-12-01T00:00:00.000Z",
+      planSince: null,
     },
     [
       {
@@ -141,6 +145,7 @@ test("the deficit and surplus follow body weight and pace", () => {
       activityLevel: "active",
       goal,
       goalPace,
+      calorieAdjustment: 0,
     });
     return dailyCalories - tdee;
   };

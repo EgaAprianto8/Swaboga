@@ -14,6 +14,7 @@ function profileWith(patch: Partial<UserProfile>): UserProfile {
   const input = {
     id: 1,
     updatedAt: "2026-12-27T00:00:00.000Z",
+    planSince: null,
     name: "Tes",
     gender: "male" as const,
     age: 22,
@@ -23,6 +24,7 @@ function profileWith(patch: Partial<UserProfile>): UserProfile {
     activityLevel: "active" as const,
     goal: "maintain" as const,
     goalPace: "medium" as const,
+    calorieAdjustment: 0,
     ...patch,
   };
   return { ...input, ...calculateNutritionTargets(input) };
@@ -64,6 +66,7 @@ test("minimum calories delay the date or put the target out of reach", () => {
     activityLevel: "sedentary" as const,
     goal: "lose" as const,
     goalPace: "fast" as const,
+    calorieAdjustment: 0,
   };
   const profile = profileWith(small);
   assert.equal(profile.dailyCalories, 1200);
