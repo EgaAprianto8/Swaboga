@@ -1,5 +1,10 @@
 # Riwayat versi
 
+## 1.2.1
+
+- AI foto kini membawa pustaka makanan Indonesia berisi contoh gizi dan berat porsi, juga saat Anda tidak mengetik keterangan
+- Gizi hasil foto diperiksa menurut jenis makanan dan cara masaknya, dan yang tidak lazim diberi tanda "cek gizinya"
+
 ## 1.2.0
 
 - Tampilan baru di semua layar, dengan tema terang dan gelap
