@@ -1,5 +1,12 @@
 # Riwayat versi
 
+## 1.4.0
+
+- Dengan API key Roboflow di Pengaturan, makanan di foto langsung ditandai garis tepi saat dihitung, lalu tiap makanan muncul sebagai potongan gambar di daftar
+- Berat hampir semua makanan di piring kini ikut dihitung dari luasnya, dengan isi per cm² yang berbeda untuk 21 bentuk makanan
+- Jarak kamera mengikuti kemiringan HP dan menyesuaikan cara Anda memotret
+- Makanan yang sudah diaduk, seperti bubur ayam, dihitung sebagai satu makanan
+
 ## 1.3.0
 
 - Berat nasi, bahan pokok lain, dan lauk hewani goreng kini ikut dihitung dari luasnya di foto, dengan piring makan sebagai pembanding ukuran
