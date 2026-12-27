@@ -393,6 +393,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
           targetWeightKg: profile.targetWeightKg,
           activityLevel: profile.activityLevel,
           goal: profile.goal,
+          goalPace: profile.goalPace,
         });
         if (saved.goal !== profile.goal) newGoal = saved.goal;
       }

@@ -8,7 +8,7 @@ import { useAppTheme } from "@/hooks/use-theme-mode";
 import type { UserProfile } from "@/types/nutrition";
 import { triggerSelectionHaptic } from "@/utils/haptics";
 import { formatNumber } from "@/utils/number";
-import { ACTIVITY_OPTIONS, GOAL_OPTIONS } from "@/utils/nutrition";
+import { ACTIVITY_OPTIONS, GOAL_OPTIONS, PACE_OPTIONS } from "@/utils/nutrition";
 
 type ViewMode = "amount" | "ratio";
 
@@ -51,6 +51,10 @@ export function DailyNeeds({ profile }: { profile: UserProfile }) {
     (item) => item.value === profile.activityLevel
   );
   const goal = GOAL_OPTIONS.find((item) => item.value === profile.goal);
+  const pace = PACE_OPTIONS.find(
+    (item) => item.value === profile.goalPace
+  )?.label.toLowerCase();
+  const offset = profile.dailyCalories - profile.tdee;
   const kcal = (value: number) => `${formatNumber(Math.round(value))} kkal`;
 
   const rows: {
@@ -78,7 +82,11 @@ export function DailyNeeds({ profile }: { profile: UserProfile }) {
       label: "Target kalori",
       amount: kcal(profile.dailyCalories),
       ratio: `${Math.round((profile.dailyCalories / profile.tdee) * 100)}% dari TDEE`,
-      note: goal ? `${goal.label}. ${goal.description}.` : "",
+      note: !goal
+        ? ""
+        : offset === 0
+          ? `${goal.label}, sama dengan TDEE.`
+          : `${goal.label}, kecepatan ${pace}: ${kcal(Math.abs(offset))} di ${offset < 0 ? "bawah" : "atas"} TDEE.`,
     },
     ...macros.map((macro) => ({
       label: macro.label,

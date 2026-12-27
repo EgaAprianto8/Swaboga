@@ -20,6 +20,7 @@ test("buildSwabogaWidgetSnapshot computes day phase, calorie state, and dual bar
       targetWeightKg: 63,
       activityLevel: "light",
       goal: "maintain",
+      goalPace: "medium",
       bmr: 1593,
       tdee: 2190,
       dailyCalories: 2000,

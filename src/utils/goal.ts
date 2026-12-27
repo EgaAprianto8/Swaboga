@@ -1,5 +1,5 @@
-import type { GoalType, UserProfile } from "../types/nutrition";
-import { calculateNutritionTargets } from "./nutrition";
+import type { GoalType, ProfileInput, UserProfile } from "../types/nutrition";
+import { calculateNutritionTargets, KCAL_PER_KG } from "./nutrition";
 import { suggestTargetWeightKg } from "./onboarding";
 
 /**
@@ -34,16 +34,40 @@ export function resolveGoal(
   return nearTarget ? "maintain" : needed;
 }
 
-/** Corrects a saved profile whose goal contradicts its target weight. */
+/**
+ * Works out a saved profile again, so one whose goal contradicts its target weight
+ * or that was saved with an older formula is corrected when it is read.
+ */
 export function alignProfileGoal(profile: UserProfile): UserProfile {
   const goal = resolveGoal(
     profile.goal,
     profile.weightKg,
     profile.targetWeightKg
   );
-  if (goal === profile.goal) return profile;
   const aligned = { ...profile, goal };
   return { ...aligned, ...calculateNutritionTargets(aligned) };
+}
+
+const MAX_ESTIMATE_DAYS = 3650;
+
+/**
+ * Days until the target weight, or null when it stays out of reach. Goes day by day
+ * because the calorie target is worked out again as the weight changes, and uses
+ * the real deficit, which the minimum calories can make smaller.
+ */
+export function estimateDaysToTarget(input: ProfileInput): number | null {
+  const { goal, targetWeightKg } = input;
+  if (goal === "maintain") return null;
+  let weightKg = input.weightKg;
+  if (goalForTarget(weightKg, targetWeightKg) !== goal) return null;
+  for (let day = 1; day <= MAX_ESTIMATE_DAYS; day += 1) {
+    const targets = calculateNutritionTargets({ ...input, weightKg });
+    const change = (targets.dailyCalories - targets.tdee) / KCAL_PER_KG;
+    if (goal === "lose" ? change >= 0 : change <= 0) return null;
+    weightKg += change;
+    if (goalForTarget(weightKg, targetWeightKg) !== goal) return day;
+  }
+  return null;
 }
 
 /** What the user set last in a form: nothing yet, the target weight, or the goal. */

@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { UserProfile } from "../types/nutrition";
-import { alignProfileGoal, resolveGoal, resolveGoalForm } from "./goal";
+import {
+  alignProfileGoal,
+  estimateDaysToTarget,
+  resolveGoal,
+  resolveGoalForm,
+} from "./goal";
 import { calculateNutritionTargets } from "./nutrition";
 
 function profileWith(patch: Partial<UserProfile>): UserProfile {
@@ -17,6 +22,7 @@ function profileWith(patch: Partial<UserProfile>): UserProfile {
     targetWeightKg: 67,
     activityLevel: "active" as const,
     goal: "maintain" as const,
+    goalPace: "medium" as const,
     ...patch,
   };
   return { ...input, ...calculateNutritionTargets(input) };
@@ -27,13 +33,44 @@ test("a saved profile that maintains 72 kg with a 67 kg target gets a deficit", 
   assert.equal(saved.dailyCalories, 2948);
   const aligned = alignProfileGoal(saved);
   assert.equal(aligned.goal, "lose");
-  assert.equal(aligned.dailyCalories, 2548);
+  assert.equal(aligned.dailyCalories, 2552);
   assert.equal(aligned.updatedAt, saved.updatedAt);
 });
 
-test("a consistent profile is returned untouched", () => {
-  const saved = profileWith({ goal: "lose" });
-  assert.equal(alignProfileGoal(saved), saved);
+test("a profile saved with the old fixed deficit gets the new one", () => {
+  const saved = { ...profileWith({ goal: "lose" }), dailyCalories: 2548 };
+  assert.equal(alignProfileGoal(saved).dailyCalories, 2552);
+});
+
+test("the estimated date follows the pace", () => {
+  const days = (patch: Partial<UserProfile>) =>
+    estimateDaysToTarget(profileWith({ goal: "lose", ...patch }));
+  // Losing 0.5% a week from 72 to 67 kg: ln(72 / 67) / 0.005 = 14.4 weeks.
+  assert.equal(days({}), 101);
+  assert.equal(days({ goalPace: "slow" }), 202);
+  assert.equal(days({ goalPace: "fast" }), 68);
+  assert.equal(days({ goal: "gain", targetWeightKg: 77 }), 126);
+  assert.equal(days({ goal: "maintain" }), null);
+  assert.equal(days({ goal: "gain" }), null);
+});
+
+test("minimum calories delay the date or put the target out of reach", () => {
+  const small = {
+    gender: "female" as const,
+    age: 45,
+    heightCm: 150,
+    weightKg: 52,
+    targetWeightKg: 47,
+    activityLevel: "sedentary" as const,
+    goal: "lose" as const,
+    goalPace: "fast" as const,
+  };
+  const profile = profileWith(small);
+  assert.equal(profile.dailyCalories, 1200);
+  const days = estimateDaysToTarget(profile);
+  // The chosen pace alone would take about 95 days.
+  assert.ok(days !== null && days > 300, String(days));
+  assert.equal(estimateDaysToTarget({ ...profile, age: 75 }), null);
 });
 
 test("losing lasts until the target, then daily ups and downs keep maintaining", () => {

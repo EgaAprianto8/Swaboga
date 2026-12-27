@@ -18,6 +18,7 @@ test("calculateNutritionTargets computes realistic male maintain targets", () =>
     targetWeightKg: 65,
     activityLevel: "moderate",
     goal: "maintain",
+    goalPace: "medium",
   });
 
   // Mifflin-St Jeor: 10*65 + 6.25*170 - 5*25 + 5 = 650 + 1062.5 - 125 + 5 = 1592.5 -> 1593
@@ -40,6 +41,7 @@ test("calculateNutritionTargets enforces safe floor on aggressive deficit", () =
     targetWeightKg: 42,
     activityLevel: "sedentary",
     goal: "lose",
+    goalPace: "medium",
   });
 
   assert.ok(result.dailyCalories >= 1200);
@@ -58,6 +60,7 @@ test("summarizeDailyIntake computes totals and remaining calories", () => {
       targetWeightKg: 65,
       activityLevel: "light",
       goal: "maintain",
+      goalPace: "medium",
       bmr: 1593,
       tdee: 2190,
       dailyCalories: 2190,
@@ -120,4 +123,34 @@ test("computeBmiSummary categorizes BMI cleanly", () => {
   assert.deepEqual(computeBmiSummary(75, 170), { bmi: 26, label: "Berlebih" });
   assert.deepEqual(computeBmiSummary(108, 200), { bmi: 27, label: "Berlebih" });
   assert.deepEqual(computeBmiSummary(80, 170), { bmi: 27.7, label: "Obesitas" });
+});
+
+test("the deficit and surplus follow body weight and pace", () => {
+  const offset = (
+    weightKg: number,
+    goal: "lose" | "gain",
+    goalPace: "slow" | "medium" | "fast"
+  ) => {
+    const { dailyCalories, tdee } = calculateNutritionTargets({
+      name: "Tes",
+      gender: "male",
+      age: 25,
+      heightCm: 175,
+      weightKg,
+      targetWeightKg: weightKg,
+      activityLevel: "active",
+      goal,
+      goalPace,
+    });
+    return dailyCalories - tdee;
+  };
+  assert.equal(offset(72, "lose", "slow"), -198);
+  assert.equal(offset(72, "lose", "medium"), -396);
+  assert.equal(offset(72, "lose", "fast"), -594);
+  assert.equal(offset(50, "lose", "medium"), -275);
+  assert.equal(offset(72, "gain", "slow"), 198);
+  assert.equal(offset(72, "gain", "medium"), 297);
+  assert.equal(offset(72, "gain", "fast"), 396);
+  // Never more than 1 kg a week.
+  assert.equal(offset(200, "lose", "fast"), -1100);
 });

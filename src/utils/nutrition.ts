@@ -3,6 +3,7 @@ import type {
   CalorieTargetBreakdown,
   DailySummary,
   FoodLog,
+  GoalPace,
   GoalType,
   MealType,
   ProfileInput,
@@ -53,29 +54,49 @@ export interface GoalOption {
   value: GoalType;
   label: string;
   description: string;
-  calorieOffset: number;
 }
 
 export const GOAL_OPTIONS: readonly GoalOption[] = [
   {
     value: "lose",
     label: "Turunkan berat",
-    description: "Kurangi sekitar 400 kkal per hari",
-    calorieOffset: -400,
+    description: "Makan di bawah kebutuhan harian",
   },
   {
     value: "maintain",
     label: "Jaga berat",
     description: "Sesuai kebutuhan harian",
-    calorieOffset: 0,
   },
   {
     value: "gain",
     label: "Naikkan berat",
-    description: "Tambah sekitar 300 kkal per hari",
-    calorieOffset: 300,
+    description: "Makan di atas kebutuhan harian",
   },
 ] as const;
+
+export interface PaceOption {
+  value: GoalPace;
+  label: string;
+  /** Share of body weight to lose or gain each week. */
+  weeklyLoss: number;
+  weeklyGain: number;
+}
+
+/**
+ * Gains follow the 0.25-0.5% a week advised by Iraki et al. (2019). Losses stay
+ * within the 0.5-1 kg a week that NICE gives as the most to aim for.
+ */
+export const PACE_OPTIONS: readonly PaceOption[] = [
+  { value: "slow", label: "Santai", weeklyLoss: 0.0025, weeklyGain: 0.0025 },
+  { value: "medium", label: "Sedang", weeklyLoss: 0.005, weeklyGain: 0.00375 },
+  { value: "fast", label: "Cepat", weeklyLoss: 0.0075, weeklyGain: 0.005 },
+] as const;
+
+export const DEFAULT_GOAL_PACE: GoalPace = "medium";
+
+/** Rough energy in one kilogram of body weight. */
+export const KCAL_PER_KG = 7700;
+const MAX_WEEKLY_LOSS_KG = 1;
 
 export interface MealOption {
   value: MealType;
@@ -164,8 +185,19 @@ function getActivityMultiplier(level: ActivityLevel): number {
   );
 }
 
-function getGoalOffset(goal: GoalType): number {
-  return GOAL_OPTIONS.find((item) => item.value === goal)?.calorieOffset ?? 0;
+/** Daily surplus, or deficit as a negative number, for the chosen pace. */
+function getGoalOffset(
+  goal: GoalType,
+  pace: GoalPace,
+  weightKg: number
+): number {
+  const option = PACE_OPTIONS.find((item) => item.value === pace);
+  if (!option || goal === "maintain") return 0;
+  const weeklyKg =
+    goal === "lose"
+      ? -Math.min(MAX_WEEKLY_LOSS_KG, weightKg * option.weeklyLoss)
+      : weightKg * option.weeklyGain;
+  return Math.round((weeklyKg * KCAL_PER_KG) / 7);
 }
 
 /**
@@ -185,7 +217,7 @@ export function calculateNutritionTargets(
   const bmr = Math.round(rawBmr);
   const tdee = Math.round(rawBmr * getActivityMultiplier(input.activityLevel));
 
-  const rawTarget = tdee + getGoalOffset(input.goal);
+  const rawTarget = tdee + getGoalOffset(input.goal, input.goalPace, safeWeight);
   const minSafeFloor = input.gender === "male" ? 1400 : 1200;
   const dailyCalories =
     input.goal === "lose"

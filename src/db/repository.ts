@@ -21,7 +21,7 @@ import {
 } from "@/utils/backup";
 import { toBarcodeKey } from "@/utils/barcode-product";
 import { alignProfileGoal, resolveGoal } from "@/utils/goal";
-import { calculateNutritionTargets } from "@/utils/nutrition";
+import { calculateNutritionTargets, DEFAULT_GOAL_PACE } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
 import { CUSTOM_QUICK_FOODS_STORAGE_KEY } from "@/utils/quick-foods";
 import { REMINDER_SETTINGS_STORAGE_KEY } from "@/utils/reminders";
@@ -100,6 +100,7 @@ const SCHEMA_SQL = `
     target_weight_kg REAL NOT NULL,
     activity_level TEXT NOT NULL,
     goal TEXT NOT NULL,
+    goal_pace TEXT,
     bmr INTEGER NOT NULL,
     tdee INTEGER NOT NULL,
     daily_calories INTEGER NOT NULL,
@@ -201,6 +202,8 @@ interface ProfileRow {
   target_weight_kg: number;
   activity_level: UserProfile["activityLevel"];
   goal: UserProfile["goal"];
+  /** Null in profiles saved before 1.5.0. */
+  goal_pace: UserProfile["goalPace"] | null;
   bmr: number;
   tdee: number;
   daily_calories: number;
@@ -254,6 +257,7 @@ function mapProfileRow(row: ProfileRow): UserProfile {
     targetWeightKg: row.target_weight_kg,
     activityLevel: row.activity_level,
     goal: row.goal,
+    goalPace: row.goal_pace ?? DEFAULT_GOAL_PACE,
     bmr: row.bmr,
     tdee: row.tdee,
     dailyCalories: row.daily_calories,
@@ -331,9 +335,9 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
       await db.runAsync(
         `INSERT INTO user_profile (
           id, name, gender, age, height_cm, weight_kg, target_weight_kg,
-          activity_level, goal, bmr, tdee, daily_calories,
+          activity_level, goal, goal_pace, bmr, tdee, daily_calories,
           target_protein_g, target_carbs_g, target_fat_g, daily_water_ml, updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           gender = excluded.gender,
@@ -343,6 +347,7 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
           target_weight_kg = excluded.target_weight_kg,
           activity_level = excluded.activity_level,
           goal = excluded.goal,
+          goal_pace = excluded.goal_pace,
           bmr = excluded.bmr,
           tdee = excluded.tdee,
           daily_calories = excluded.daily_calories,
@@ -360,6 +365,7 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
           input.targetWeightKg,
           input.activityLevel,
           input.goal,
+          input.goalPace,
           targets.bmr,
           targets.tdee,
           targets.dailyCalories,
@@ -742,7 +748,13 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
     },
     async getProfile() {
       const { profile } = read();
-      return profile && alignProfileGoal(profile);
+      return (
+        profile &&
+        alignProfileGoal({
+          ...profile,
+          goalPace: profile.goalPace ?? DEFAULT_GOAL_PACE,
+        })
+      );
     },
     async saveProfile(profileInput) {
       const input = withResolvedGoal(profileInput);
@@ -1002,6 +1014,16 @@ export async function importTables(tables: BackupTables): Promise<void> {
   });
 }
 
+/** Adds what databases made by an older version do not have yet. */
+async function addMissingColumns(db: SQLite.SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(user_profile)"
+  );
+  if (!columns.some((column) => column.name === "goal_pace")) {
+    await db.execAsync("ALTER TABLE user_profile ADD COLUMN goal_pace TEXT");
+  }
+}
+
 export function getSwabogaRepository(): Promise<SwabogaRepository> {
   if (repositoryPromise) {
     return repositoryPromise;
@@ -1011,6 +1033,7 @@ export function getSwabogaRepository(): Promise<SwabogaRepository> {
     try {
       const db = await SQLite.openDatabaseAsync(DB_NAME);
       await db.execAsync(SCHEMA_SQL);
+      await addMissingColumns(db);
       return createSqliteRepository(db);
     } catch (error) {
       if (Platform.OS === "web") {

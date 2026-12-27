@@ -17,6 +17,7 @@ import {
   StepperRow,
   TargetCard,
 } from "@/components/form-controls";
+import { GoalPaceList } from "@/components/goal-pace-list";
 import { StickyFooter } from "@/components/sticky-footer";
 import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
@@ -24,7 +25,7 @@ import { useGoalForm } from "@/hooks/use-goal-form";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { CLOUD_BACKUP_SUPPORTED } from "@/services/cloud-backup";
-import type { ActivityLevel, Gender } from "@/types/nutrition";
+import type { ActivityLevel, Gender, GoalPace } from "@/types/nutrition";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
@@ -32,6 +33,7 @@ import {
   ACTIVITY_OPTIONS,
   calculateNutritionTargets,
   computeBmiSummary,
+  DEFAULT_GOAL_PACE,
   GOAL_OPTIONS,
 } from "@/utils/nutrition";
 import {
@@ -67,6 +69,9 @@ export function OnboardingScreen() {
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(
     profile?.activityLevel ?? "light"
   );
+  const [goalPace, setGoalPace] = useState<GoalPace>(
+    profile?.goalPace ?? DEFAULT_GOAL_PACE
+  );
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -84,6 +89,7 @@ export function OnboardingScreen() {
     targetWeightKg: parseDecimalInput(targetText),
     activityLevel,
     goal,
+    goalPace,
   };
   const bodyIsValid = validateOnboardingStep(1, input) === null;
   const bmi = bodyIsValid
@@ -262,6 +268,9 @@ export function OnboardingScreen() {
           <ThemedText variant="subhead">
             Sekarang {formatNumber(input.weightKg, 1)} kg
           </ThemedText>
+          {bodyIsValid && validateOnboardingStep(4, input) === null ? (
+            <GoalPaceList input={input} onChange={setGoalPace} />
+          ) : null}
         </>
       ),
     },

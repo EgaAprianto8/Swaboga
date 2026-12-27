@@ -10,7 +10,13 @@ import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
 import type { UserProfile } from "@/types/nutrition";
-import { formatDisplayDate } from "@/utils/date";
+import {
+  formatDisplayDate,
+  formatFullDate,
+  parseDateKey,
+  shiftDateKey,
+} from "@/utils/date";
+import { estimateDaysToTarget } from "@/utils/goal";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { formatNumber, formatWeight, parseDecimalInput } from "@/utils/number";
 import { computeBmiSummary, GOAL_OPTIONS } from "@/utils/nutrition";
@@ -38,6 +44,11 @@ export function WeightTracker({ profile }: { profile: UserProfile }) {
   const bmi = computeBmiSummary(shownWeight, profile.heightCm);
   const toTarget =
     Math.round((shownWeight - profile.targetWeightKg) * 10) / 10;
+
+  const daysToTarget = estimateDaysToTarget({
+    ...profile,
+    weightKg: shownWeight,
+  });
 
   const change = (next: string) => {
     setErrorText(null);
@@ -153,6 +164,9 @@ export function WeightTracker({ profile }: { profile: UserProfile }) {
         {toTarget === 0
           ? "Sudah di berat target."
           : `${formatNumber(Math.abs(toTarget), 1)} kg ${toTarget > 0 ? "di atas" : "di bawah"} target.`}
+        {daysToTarget === null
+          ? ""
+          : ` Perkiraan tercapai ${formatFullDate(parseDateKey(shiftDateKey(todayKey, daysToTarget)))}.`}
       </ThemedText>
 
       {errorText ? <ErrorNote message={errorText} /> : null}

@@ -9,6 +9,7 @@ import {
   StepperRow,
   TargetCard,
 } from "@/components/form-controls";
+import { GoalPaceList } from "@/components/goal-pace-list";
 import { StickyFooter } from "@/components/sticky-footer";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { Field } from "@/components/themed-input";
@@ -17,7 +18,7 @@ import { useGoalForm } from "@/hooks/use-goal-form";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
-import type { ActivityLevel, Gender } from "@/types/nutrition";
+import type { ActivityLevel, Gender, GoalPace } from "@/types/nutrition";
 import { triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
@@ -25,6 +26,7 @@ import {
   ACTIVITY_OPTIONS,
   calculateNutritionTargets,
   computeBmiSummary,
+  DEFAULT_GOAL_PACE,
   GOAL_OPTIONS,
 } from "@/utils/nutrition";
 import { validateOnboardingStep } from "@/utils/onboarding";
@@ -59,6 +61,9 @@ function EditProfileForm() {
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(
     profile?.activityLevel ?? "light"
   );
+  const [goalPace, setGoalPace] = useState<GoalPace>(
+    profile?.goalPace ?? DEFAULT_GOAL_PACE
+  );
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -76,6 +81,7 @@ function EditProfileForm() {
     targetWeightKg: parseDecimalInput(targetText),
     activityLevel,
     goal,
+    goalPace,
   };
   const problem =
     validateOnboardingStep(1, input) ?? validateOnboardingStep(4, input);
@@ -164,6 +170,7 @@ function EditProfileForm() {
           <SectionTitle title="Tujuan" />
           <ChoiceList options={GOAL_OPTIONS} value={goal} onChange={setGoal} />
         </View>
+        {problem ? null : <GoalPaceList input={input} onChange={setGoalPace} />}
         <View>
           <SectionTitle title="Aktivitas" />
           <ChoiceList

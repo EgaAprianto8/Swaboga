@@ -9,6 +9,9 @@ export type ActivityLevel =
 
 export type GoalType = "lose" | "maintain" | "gain";
 
+/** How fast the weight should move towards the target. */
+export type GoalPace = "slow" | "medium" | "fast";
+
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
 export type FoodSource =
@@ -28,6 +31,7 @@ export interface ProfileInput {
   targetWeightKg: number;
   activityLevel: ActivityLevel;
   goal: GoalType;
+  goalPace: GoalPace;
 }
 
 export interface CalorieTargetBreakdown {

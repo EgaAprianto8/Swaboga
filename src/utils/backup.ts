@@ -24,6 +24,7 @@ export const BACKUP_COLUMNS = {
     "target_weight_kg",
     "activity_level",
     "goal",
+    "goal_pace",
     "bmr",
     "tdee",
     "daily_calories",
