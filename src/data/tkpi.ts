@@ -128,6 +128,14 @@ const ALL_TKPI_FOODS: readonly TkpiFoodItem[] = (
   tkpiRaw as TkpiFoodItem[]
 ).filter((item) => !EXCLUDED_TKPI_IDS.has(item.id));
 
+const TKPI_BY_ID: ReadonlyMap<string, TkpiFoodItem> = new Map(
+  ALL_TKPI_FOODS.map((item) => [item.id, item])
+);
+
+export function getTkpiFoodById(id: string): TkpiFoodItem | undefined {
+  return TKPI_BY_ID.get(id);
+}
+
 const CATEGORY_LIST: readonly string[] = (() => {
   const unique = new Set<string>();
   for (const item of ALL_TKPI_FOODS) {

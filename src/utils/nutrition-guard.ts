@@ -106,7 +106,7 @@ export function applyNutrition(
   };
 }
 
-function toPer100g(item: AnalyzedFoodItem): NutritionPer100g {
+export function toPer100g(item: AnalyzedFoodItem): NutritionPer100g {
   const factor = 100 / item.estimatedGrams;
   return {
     kcal: item.calories * factor,

@@ -8,6 +8,7 @@ import {
   validateFoodTextInput,
   wrapUntrustedInputTag,
 } from "../utils/ai-guard";
+import { isFoodGroupId } from "../data/food-library";
 import { MEAL_OPTIONS } from "../utils/nutrition";
 import { guardAnalyzedItem } from "../utils/nutrition-guard";
 import type { MealType } from "../types/nutrition";
@@ -17,6 +18,7 @@ import {
   NUTRITION_INSTRUCTION,
   NUTRITION_SCHEMA,
   PHOTO_ALTERNATIVES_SCHEMA,
+  PHOTO_GROUP_SCHEMA,
   PHOTO_INSTRUCTION,
   readOtherName,
 } from "./food-photo-layers";
@@ -144,9 +146,10 @@ const PHOTO_ANALYSIS_SCHEMA = {
         ...FOOD_ITEM_SCHEMA,
         properties: {
           ...FOOD_ITEM_SCHEMA.properties,
+          group: PHOTO_GROUP_SCHEMA,
           alternatives: PHOTO_ALTERNATIVES_SCHEMA,
         },
-        required: [...FOOD_ITEM_SCHEMA.required, "alternatives"],
+        required: [...FOOD_ITEM_SCHEMA.required, "group", "alternatives"],
       },
     },
   },
@@ -324,6 +327,7 @@ function parseEstimate(rawText: string): FoodEstimate {
         proteinG: round1(clampRange(item.proteinG, 0, 500, 0)),
         carbsG: round1(clampRange(item.carbsG, 0, 800, 0)),
         fatG: round1(clampRange(item.fatG, 0, 500, 0)),
+        group: isFoodGroupId(item.group) ? item.group : undefined,
         otherName: readOtherName(name, item.alternatives),
       };
     })
@@ -342,7 +346,9 @@ export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResul
   const { items, ...estimate } = parseEstimate(rawText);
   return {
     ...estimate,
-    items: items.map(({ otherName: _, ...item }) => guardAnalyzedItem(item)),
+    items: items.map(({ group: _group, otherName: _otherName, ...item }) =>
+      guardAnalyzedItem(item)
+    ),
   };
 }
 

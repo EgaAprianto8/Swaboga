@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   checkEstimatedFoods,
   type EstimatedFood,
+  PHOTO_INSTRUCTION,
   readOtherName,
 } from "./food-photo-layers";
 
@@ -105,4 +106,33 @@ test("checkEstimatedFoods marks a weight that does not fit its unit", async () =
     async () => assert.fail("must not ask")
   );
   assert.equal(rice.check, "portion");
+});
+
+test("checkEstimatedFoods asks again when a food does not fit its group", async () => {
+  const starchy: EstimatedFood = {
+    ...CHICKEN,
+    group: "hewani_goreng",
+    calories: 210,
+    proteinG: 5,
+    carbsG: 40,
+    fatG: 5,
+  };
+  const prompts: string[] = [];
+  const [fixed] = await checkEstimatedFoods([starchy], async (prompt) => {
+    prompts.push(prompt);
+    return reply(row(1, 260, 25, 4, 16));
+  });
+  assert.match(prompts[0], /Ayam goreng \(jawaban sebelumnya salah: protein 5 g/);
+  assert.deepEqual(fixed, CHICKEN);
+
+  const [kept] = await checkEstimatedFoods([starchy], async () =>
+    reply(row(1, 215, 6, 40, 5))
+  );
+  assert.equal(kept.calories, 210);
+  assert.equal(kept.check, "nutrition");
+});
+
+test("PHOTO_INSTRUCTION carries the library with every photo", () => {
+  assert.match(PHOTO_INSTRUCTION, /PUSTAKA MAKANAN INDONESIA/);
+  assert.match(PHOTO_INSTRUCTION, /- hewani_goreng: /);
 });
