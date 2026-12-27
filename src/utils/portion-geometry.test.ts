@@ -63,7 +63,7 @@ async function weighRice(
   const food = photographDisc(rice, view);
   const plates = plate ? [photographDisc(plate, view)] : [];
   const [weight] = await measureFoods(
-    [{ group: "pokok", box: food.box, inBowl: false }],
+    [{ name: "Nasi putih", group: "pokok", box: food.box, inBowl: false }],
     plates.map(({ box }) => box),
     async () => ({ ...PHOTO, masks: [...plates.map((p) => p.mask), food.mask] }),
     camera
@@ -72,7 +72,7 @@ async function weighRice(
   return weight;
 }
 
-const riceGrams = (radius: number) => 0.0885 * (Math.PI * radius ** 2) ** 1.5;
+const riceGrams = (radius: number) => 0.096 * (Math.PI * radius ** 2) ** 1.5;
 const assertNear = (actual: number, expected: number, share: number) =>
   assert.ok(
     Math.abs(actual / expected - 1) < share,
@@ -138,7 +138,7 @@ test("without a plate, focal length, tilt and distance give the scale", async ()
 test("nothing is measured without a scale or a suitable food", async () => {
   const box: PhotoBox = [0.3, 0.3, 0.6, 0.6];
   const never = async () => assert.fail("the photo should not be segmented");
-  const rice = { group: "pokok", box, inBowl: false } as const;
+  const rice = { name: "Nasi putih", group: "pokok", box, inBowl: false } as const;
   assert.deepEqual(await measureFoods([rice], [], never), [undefined]);
   assert.deepEqual(
     await measureFoods([{ ...rice, inBowl: true }], [box], never),
@@ -146,12 +146,14 @@ test("nothing is measured without a scale or a suitable food", async () => {
   );
   assert.equal(canMeasure({ ...rice, group: "berkuah" }), false);
   assert.equal(canMeasure({ ...rice, box: undefined }), false);
+  assert.equal(canMeasure({ ...rice, name: "Mie goreng" }), false);
+  assert.equal(canMeasure({ ...rice, name: "Nasi campur bumi" }), true);
 });
 
 test("a plate cut off by the photo is not used as the scale", async () => {
   const food = photographDisc({ radius: 5 }, { tilt: 0, distance: 40 });
   const weights = await measureFoods(
-    [{ group: "pokok", box: food.box, inBowl: false }],
+    [{ name: "Nasi putih", group: "pokok", box: food.box, inBowl: false }],
     [[0, 0.1, 1, 0.9]],
     async () => ({ ...PHOTO, masks: [new Uint8Array(MASK_SIZE ** 2).fill(1), food.mask] })
   );
@@ -163,7 +165,7 @@ test("an outline that misses the food is ignored", async () => {
   const plate = photographDisc({ radius: 11.5 }, view);
   const food = photographDisc({ radius: 6 }, view);
   const weights = await measureFoods(
-    [{ group: "pokok", box: food.box, inBowl: false }],
+    [{ name: "Nasi putih", group: "pokok", box: food.box, inBowl: false }],
     [plate.box],
     async () => ({ ...PHOTO, masks: [plate.mask, new Uint8Array(MASK_SIZE ** 2)] })
   );

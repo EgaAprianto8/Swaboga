@@ -32,6 +32,7 @@ export interface CameraPose {
 }
 
 export interface PhotographedFood {
+  name: string;
   group?: FoodGroupId;
   box?: PhotoBox;
   /** A bowl or glass hides how deep the food is. */
@@ -59,10 +60,12 @@ const DISTANCE_TRUST = 0.25;
  * grows with area^1.5. Only groups where this beat the AI's weight are listed.
  */
 const GRAMS_FROM_AREA: Partial<Record<FoodGroupId, (area: number) => number>> = {
-  pokok: (area) => 0.0885 * area ** 1.5,
-  nasi_mie_campur: (area) => 0.0885 * area ** 1.5,
+  pokok: (area) => 0.096 * area ** 1.5,
+  nasi_mie_campur: (area) => 0.096 * area ** 1.5,
   hewani_goreng: (area) => 0.71 * area,
 };
+/** The same plate of noodles weighed 100 to 300 g, depending on how loose it was. */
+const NOODLES = /\b(mie|mi|bihun|soun|kwetiau|spag\w*|pasta)\b/i;
 
 const MIN_COS_TILT = Math.cos((70 * Math.PI) / 180);
 /** Below this overlap the outline found is not the plate the AI pointed at. */
@@ -104,7 +107,11 @@ export function readBox(value: unknown): PhotoBox | undefined {
 
 export function canMeasure(food: PhotographedFood): boolean {
   return Boolean(
-    food.box && !food.inBowl && food.group && GRAMS_FROM_AREA[food.group]
+    food.box &&
+      !food.inBowl &&
+      food.group &&
+      GRAMS_FROM_AREA[food.group] &&
+      !NOODLES.test(food.name)
   );
 }
 
