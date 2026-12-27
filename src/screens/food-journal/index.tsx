@@ -24,13 +24,15 @@ export function FoodJournalScreen() {
   const { palette } = useAppTheme();
   const { showToast } = useToast();
   const {
-    profile,
+    getGoalOn,
     selectedDate,
     setSelectedDate,
     summary,
     relogFood,
     deleteFoodLog,
   } = useSwaboga();
+
+  const goal = getGoalOn(selectedDate);
 
   const handleRelog = async (candidate: QuickFoodCandidate) => {
     const meal = inferDefaultMealType();
@@ -85,9 +87,9 @@ export function FoodJournalScreen() {
             <ThemedText style={styles.total}>
               {formatNumber(summary.totalCalories)}
             </ThemedText>
-            {profile ? (
+            {goal ? (
               <ThemedText style={{ color: ON_HEAD.text }}>
-                dari {formatNumber(profile.dailyCalories)} kkal
+                dari {formatNumber(goal.dailyCalories)} kkal
               </ThemedText>
             ) : null}
           </View>

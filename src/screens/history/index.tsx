@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
 import { CalorieTrendChart } from "@/components/calorie-trend-chart";
 import { Segmented, type SegmentOption } from "@/components/controls";
+import { DayGoal } from "@/components/day-goal";
 import { DaySummary } from "@/components/day-summary";
 import { MonthCalendar } from "@/components/month-calendar";
 import { ThemedText } from "@/components/themed-text";
@@ -35,6 +36,7 @@ export function HistoryScreen() {
   const { palette } = useAppTheme();
   const {
     profile,
+    getGoalOn,
     recentTrends,
     weightLogs,
     weeklyStreak,
@@ -108,11 +110,11 @@ export function HistoryScreen() {
     () =>
       buildMultiRangeTrendSummary(
         activeSourcePoints,
-        profile?.dailyCalories ?? 2000,
+        getGoalOn,
         trendPeriod,
         todayKey
       ),
-    [activeSourcePoints, profile?.dailyCalories, todayKey, trendPeriod]
+    [activeSourcePoints, getGoalOn, todayKey, trendPeriod]
   );
 
   if (!profile) {
@@ -138,7 +140,7 @@ export function HistoryScreen() {
     router.push(path);
   };
 
-  const { buckets, loggedDaysCount, onTargetDaysCount } = activeSummary;
+  const { buckets, target, judgedDaysCount, onTargetDaysCount } = activeSummary;
   const isDaily = trendPeriod === "7d";
   const selectedKey = isDaily ? calendarDateKey : selectedBucketKey;
   const selectedBucket = isDaily
@@ -148,12 +150,12 @@ export function HistoryScreen() {
     {
       label: "Rata-rata kalori",
       value: `${formatNumber(activeSummary.avgCalories)} kkal`,
-      target: formatNumber(profile.dailyCalories),
+      target: target?.dailyCalories,
     },
     {
       label: "Rata-rata protein",
       value: `${formatNumber(activeSummary.avgProteinG)} g`,
-      target: formatNumber(profile.targetProteinG),
+      target: target?.targetProteinG,
     },
   ];
 
@@ -177,8 +179,8 @@ export function HistoryScreen() {
             ) : null}
           </View>
           <ThemedText variant="largeTitle" style={styles.headline}>
-            {loggedDaysCount > 0
-              ? `${onTargetDaysCount} dari ${loggedDaysCount} hari sesuai target`
+            {judgedDaysCount > 0
+              ? `${onTargetDaysCount} dari ${judgedDaysCount} hari sesuai target`
               : "Belum ada hari yang bisa dihitung"}
           </ThemedText>
           <Segmented
@@ -193,7 +195,6 @@ export function HistoryScreen() {
 
         <CalorieTrendChart
           buckets={buckets}
-          targetCalories={profile.dailyCalories}
           selectedKey={selectedKey}
           onSelect={isDaily ? selectDate : setSelectedBucketKey}
         />
@@ -213,7 +214,11 @@ export function HistoryScreen() {
             <View key={item.label}>
               <ThemedText variant="caption">{item.label}</ThemedText>
               <ThemedText variant="title">{item.value}</ThemedText>
-              <ThemedText variant="caption">target {item.target}</ThemedText>
+              {item.target === undefined ? null : (
+                <ThemedText variant="caption">
+                  target {formatNumber(item.target)}
+                </ThemedText>
+              )}
             </View>
           ))}
         </View>
@@ -224,7 +229,9 @@ export function HistoryScreen() {
             monthIndex0={calMonth0}
             selectedDateKey={calendarDateKey}
             monthlyPoints={monthlyPoints}
-            targetCalories={profile.dailyCalories}
+            getTargetCalories={(dateKey) =>
+              getGoalOn(dateKey)?.dailyCalories ?? null
+            }
             onShiftMonth={(delta) => {
               const next = shiftMonth(calYear, calMonth0, delta);
               setCalYear(next.year);
@@ -237,6 +244,13 @@ export function HistoryScreen() {
             title={formatDisplayDate(calendarDateKey, todayKey)}
             logs={inspectedLogs}
             waterMl={inspectedWaterMl}
+            goal={
+              <DayGoal
+                key={calendarDateKey}
+                dateKey={calendarDateKey}
+                todayKey={todayKey}
+              />
+            }
             onLog={() => openForSelectedDate("/add-food")}
             onOpenJournal={() => openForSelectedDate("/food-journal")}
           />

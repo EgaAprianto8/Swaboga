@@ -7,6 +7,7 @@ import type {
   FoodLog,
   FoodLogUpdateInput,
   FoodSource,
+  GoalType,
   MealType,
   NewFoodLogInput,
   ProfileInput,
@@ -20,7 +21,14 @@ import {
   type BackupTables,
 } from "@/utils/backup";
 import { toBarcodeKey } from "@/utils/barcode-product";
+import { getTodayDateKey } from "@/utils/date";
 import { alignProfileGoal, resolveGoal } from "@/utils/goal";
+import {
+  estimatePastGoal,
+  getFirstRecordedKey,
+  getMissingGoalRecords,
+  type GoalRecord,
+} from "@/utils/goal-history";
 import { calculateNutritionTargets, DEFAULT_GOAL_PACE } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
 import { CUSTOM_QUICK_FOODS_STORAGE_KEY } from "@/utils/quick-foods";
@@ -62,6 +70,10 @@ export interface SwabogaRepository {
   setSetting(key: string, value: string): Promise<void>;
   getProfile(): Promise<UserProfile | null>;
   saveProfile(input: ProfileInput): Promise<UserProfile>;
+  /** Oldest first. Also records a goal that is not in the history yet. */
+  getGoalHistory(): Promise<GoalRecord[]>;
+  /** Saves the goal the user had before the first recorded day. */
+  setPastGoal(goal: GoalType): Promise<void>;
   getFoodLogsByDate(dateKey: string): Promise<FoodLog[]>;
   getRecentAndFrequentFoods(limit?: number): Promise<MyFoodsSummary>;
   addFoodLog(input: NewFoodLogInput): Promise<FoodLog>;
@@ -109,6 +121,15 @@ const SCHEMA_SQL = `
     target_fat_g INTEGER NOT NULL,
     daily_water_ml INTEGER NOT NULL,
     updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS goal_history (
+    date_key TEXT PRIMARY KEY,
+    goal TEXT NOT NULL,
+    daily_calories INTEGER NOT NULL,
+    target_protein_g INTEGER NOT NULL,
+    target_carbs_g INTEGER NOT NULL,
+    target_fat_g INTEGER NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS food_logs (
@@ -214,6 +235,15 @@ interface ProfileRow {
   updated_at: string;
 }
 
+interface GoalHistoryRow {
+  date_key: string;
+  goal: GoalType;
+  daily_calories: number;
+  target_protein_g: number;
+  target_carbs_g: number;
+  target_fat_g: number;
+}
+
 interface FoodLogRow {
   id: number;
   date_key: string;
@@ -302,7 +332,58 @@ function mapWeightLogRow(row: WeightLogRow): WeightLog {
   };
 }
 
+function mapGoalHistoryRow(row: GoalHistoryRow): GoalRecord {
+  return {
+    dateKey: row.date_key,
+    goal: row.goal,
+    dailyCalories: row.daily_calories,
+    targetProteinG: row.target_protein_g,
+    targetCarbsG: row.target_carbs_g,
+    targetFatG: row.target_fat_g,
+  };
+}
+
 function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
+  const readGoalHistory = async () => {
+    const rows = await db.getAllAsync<GoalHistoryRow>(
+      "SELECT * FROM goal_history ORDER BY date_key"
+    );
+    return rows.map(mapGoalHistoryRow);
+  };
+
+  const writeGoalRecord = (record: GoalRecord) =>
+    db.runAsync(
+      `INSERT OR REPLACE INTO goal_history (
+        date_key, goal, daily_calories, target_protein_g, target_carbs_g, target_fat_g
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        record.dateKey,
+        record.goal,
+        record.dailyCalories,
+        record.targetProteinG,
+        record.targetCarbsG,
+        record.targetFatG,
+      ]
+    );
+
+  const updateGoalHistory = async () => {
+    const records = await readGoalHistory();
+    const row = await db.getFirstAsync<ProfileRow>(
+      "SELECT * FROM user_profile WHERE id = 1"
+    );
+    if (!row) return records;
+    const saved = mapProfileRow(row);
+    const missing = getMissingGoalRecords(
+      records,
+      saved,
+      alignProfileGoal(saved),
+      getTodayDateKey()
+    );
+    if (missing.length === 0) return records;
+    for (const record of missing) await writeGoalRecord(record);
+    return readGoalHistory();
+  };
+
   return {
     async getSetting(key) {
       const row = await db.getFirstAsync<{ value: string }>(
@@ -327,7 +408,28 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
       return row ? alignProfileGoal(mapProfileRow(row)) : null;
     },
 
+    getGoalHistory: updateGoalHistory,
+
+    async setPastGoal(goal) {
+      const firstKey = getFirstRecordedKey(await updateGoalHistory());
+      const profile = await this.getProfile();
+      if (!profile || !firstKey) return;
+      const weightLogs = await db.getAllAsync<WeightLogRow>(
+        "SELECT * FROM weight_logs ORDER BY date_key, id"
+      );
+      await writeGoalRecord(
+        estimatePastGoal(
+          goal,
+          profile,
+          weightLogs.map(mapWeightLogRow),
+          firstKey
+        )
+      );
+    },
+
     async saveProfile(profileInput) {
+      // The profile about to be replaced may not be in the history yet.
+      await updateGoalHistory();
       const input = withResolvedGoal(profileInput);
       const targets = calculateNutritionTargets(input);
       const now = new Date().toISOString();
@@ -376,6 +478,7 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
           now,
         ]
       );
+      await updateGoalHistory();
 
       return {
         id: 1,
@@ -683,6 +786,7 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
 interface WebSnapshot {
   settings: Record<string, string>;
   profile: UserProfile | null;
+  goalHistory: GoalRecord[];
   foodLogs: FoodLog[];
   waterByDate: Record<string, number>;
   weightLogs: WeightLog[];
@@ -705,6 +809,7 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
         return {
           settings: parsed.settings ?? {},
           profile: parsed.profile ?? null,
+          goalHistory: parsed.goalHistory ?? [],
           foodLogs: parsed.foodLogs ?? [],
           waterByDate: parsed.waterByDate ?? {},
           weightLogs: parsed.weightLogs ?? [],
@@ -718,6 +823,7 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
     return {
       settings: {},
       profile: null,
+      goalHistory: [],
       foodLogs: [],
       waterByDate: {},
       weightLogs: [],
@@ -737,6 +843,34 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
     }
   };
 
+  const putGoalRecords = (data: WebSnapshot, records: GoalRecord[]) => {
+    const byDate = new Map(
+      [...data.goalHistory, ...records].map((item) => [item.dateKey, item])
+    );
+    data.goalHistory = [...byDate.values()].sort((a, b) =>
+      a.dateKey < b.dateKey ? -1 : 1
+    );
+  };
+
+  const toCurrentProfile = (profile: UserProfile) =>
+    alignProfileGoal({
+      ...profile,
+      goalPace: profile.goalPace ?? DEFAULT_GOAL_PACE,
+    });
+
+  const updateGoalHistory = (data: WebSnapshot) => {
+    if (!data.profile) return;
+    putGoalRecords(
+      data,
+      getMissingGoalRecords(
+        data.goalHistory,
+        data.profile,
+        toCurrentProfile(data.profile),
+        getTodayDateKey()
+      )
+    );
+  };
+
   return {
     async getSetting(key) {
       return read().settings[key] ?? null;
@@ -748,17 +882,29 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
     },
     async getProfile() {
       const { profile } = read();
-      return (
-        profile &&
-        alignProfileGoal({
-          ...profile,
-          goalPace: profile.goalPace ?? DEFAULT_GOAL_PACE,
-        })
-      );
+      return profile && toCurrentProfile(profile);
+    },
+    async getGoalHistory() {
+      const data = read();
+      updateGoalHistory(data);
+      write(data);
+      return data.goalHistory;
+    },
+    async setPastGoal(goal) {
+      const data = read();
+      updateGoalHistory(data);
+      const firstKey = getFirstRecordedKey(data.goalHistory);
+      if (!data.profile || !firstKey) return;
+      const profile = toCurrentProfile(data.profile);
+      putGoalRecords(data, [
+        estimatePastGoal(goal, profile, data.weightLogs, firstKey),
+      ]);
+      write(data);
     },
     async saveProfile(profileInput) {
       const input = withResolvedGoal(profileInput);
       const data = read();
+      updateGoalHistory(data);
       const targets = calculateNutritionTargets(input);
       const profile: UserProfile = {
         id: 1,
@@ -767,6 +913,7 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
         updatedAt: new Date().toISOString(),
       };
       data.profile = profile;
+      updateGoalHistory(data);
       write(data);
       return profile;
     },

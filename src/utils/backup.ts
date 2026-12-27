@@ -34,6 +34,14 @@ export const BACKUP_COLUMNS = {
     "daily_water_ml",
     "updated_at",
   ],
+  goal_history: [
+    "date_key",
+    "goal",
+    "daily_calories",
+    "target_protein_g",
+    "target_carbs_g",
+    "target_fat_g",
+  ],
   food_logs: [
     "id",
     "date_key",

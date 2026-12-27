@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { TextLink } from "@/components/controls";
@@ -16,12 +17,15 @@ export function DaySummary({
   title,
   logs,
   waterMl,
+  goal,
   onLog,
   onOpenJournal,
 }: {
   title: string;
   logs: readonly FoodLog[];
   waterMl: number;
+  /** The goal that applied on this day. */
+  goal: ReactNode;
   onLog: () => void;
   onOpenJournal: () => void;
 }) {
@@ -37,6 +41,7 @@ export function DaySummary({
           {logs.length > 0 ? `${sum("calories")} kkal` : "Belum dicatat"}
         </ThemedText>
       </View>
+      {goal}
       {logs.length > 0 ? (
         <>
           <ThemedText variant="caption" style={{ color: palette.text }}>

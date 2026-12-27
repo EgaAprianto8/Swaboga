@@ -40,6 +40,7 @@ export function DashboardScreen() {
     status,
     errorMessage,
     profile,
+    getGoalOn,
     selectedDate,
     setSelectedDate,
     foodLogs,
@@ -76,23 +77,25 @@ export function DashboardScreen() {
   const caloriesByDate = new Map(
     recentTrends.map((point) => [point.dateKey, point.totalCalories])
   );
+  // Without a record for that day, the current targets are the closest there is.
+  const dayTargets = getGoalOn(selectedDate) ?? profile;
   const macros = [
     {
       label: "Protein",
       value: summary.totalProteinG,
-      target: profile.targetProteinG,
+      target: dayTargets.targetProteinG,
       color: ON_HEAD.protein,
     },
     {
       label: "Karbo",
       value: summary.totalCarbsG,
-      target: profile.targetCarbsG,
+      target: dayTargets.targetCarbsG,
       color: ON_HEAD.carbs,
     },
     {
       label: "Lemak",
       value: summary.totalFatG,
-      target: profile.targetFatG,
+      target: dayTargets.targetFatG,
       color: ON_HEAD.fat,
     },
   ];
@@ -161,7 +164,8 @@ export function DashboardScreen() {
                   weekday={formatShortWeekday(dateKey)}
                   dayNumber={parseDateKey(dateKey).getDate()}
                   ratio={
-                    (caloriesByDate.get(dateKey) ?? 0) / profile.dailyCalories
+                    (caloriesByDate.get(dateKey) ?? 0) /
+                    (getGoalOn(dateKey) ?? profile).dailyCalories
                   }
                   selected={dateKey === selectedDate}
                 />
@@ -172,7 +176,7 @@ export function DashboardScreen() {
           <View style={styles.ringRow}>
             <CalorieRing
               consumed={summary.totalCalories}
-              target={profile.dailyCalories}
+              target={dayTargets.dailyCalories}
               proteinG={summary.totalProteinG}
               carbsG={summary.totalCarbsG}
               fatG={summary.totalFatG}
@@ -226,7 +230,7 @@ export function DashboardScreen() {
             />
             <ThemedText variant="caption">
               {foodLogs.length > 0
-                ? `${foodLogs.length} makanan, ${formatNumber(summary.totalCalories)} dari ${formatNumber(profile.dailyCalories)} kkal`
+                ? `${foodLogs.length} makanan, ${formatNumber(summary.totalCalories)} dari ${formatNumber(dayTargets.dailyCalories)} kkal`
                 : "Belum ada catatan di hari ini"}
             </ThemedText>
             <MealJournal />

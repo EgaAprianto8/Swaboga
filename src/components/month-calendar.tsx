@@ -22,7 +22,8 @@ interface MonthCalendarProps {
   monthIndex0: number;
   selectedDateKey: string;
   monthlyPoints: readonly DailyTrendPoint[];
-  targetCalories: number;
+  /** Null when the target of that day is not known. */
+  getTargetCalories: (dateKey: string) => number | null;
   onShiftMonth: (delta: number) => void;
   onJumpToday: () => void;
   onSelectDate: (dateKey: string) => void;
@@ -33,7 +34,7 @@ export function MonthCalendar({
   monthIndex0,
   selectedDateKey,
   monthlyPoints,
-  targetCalories,
+  getTargetCalories,
   onShiftMonth,
   onJumpToday,
   onSelectDate,
@@ -45,10 +46,10 @@ export function MonthCalendar({
     monthlyPoints.map((point) => [point.dateKey, point.totalCalories])
   );
   const logged = monthlyPoints.filter((point) => point.totalCalories > 0);
-  const onTargetCount = logged.filter(
-    (point) =>
-      classifyCalendarDay(point.totalCalories, targetCalories) === "on_target"
-  ).length;
+  const statuses = logged.map((point) =>
+    classifyCalendarDay(point.totalCalories, getTargetCalories(point.dateKey))
+  );
+  const onTargetCount = statuses.filter((item) => item === "on_target").length;
   const isCurrentMonth = todayKey.startsWith(
     getYearMonthPrefix(year, monthIndex0)
   );
@@ -57,6 +58,7 @@ export function MonthCalendar({
     logged: palette.logged,
     on_target: palette.onTarget,
     over: palette.overTarget,
+    unknown: "transparent",
   };
 
   return (
@@ -99,7 +101,10 @@ export function MonthCalendar({
             return <View key={`empty-${index}`} style={styles.cell} />;
           }
           const calories = caloriesByDate.get(dateKey) ?? 0;
-          const status = classifyCalendarDay(calories, targetCalories);
+          const status = classifyCalendarDay(
+            calories,
+            getTargetCalories(dateKey)
+          );
           const selected = dateKey === selectedDateKey;
           const future = dateKey > todayKey;
           return (
@@ -121,7 +126,16 @@ export function MonthCalendar({
                   { borderColor: selected ? palette.text : "transparent" },
                 ]}
               >
-                <View style={[styles.day, { backgroundColor: fills[status] }]}>
+                <View
+                  style={[
+                    styles.day,
+                    { backgroundColor: fills[status] },
+                    status === "unknown" && {
+                      borderWidth: 2,
+                      borderColor: palette.logged,
+                    },
+                  ]}
+                >
                   <ThemedText
                     variant="subhead"
                     style={{
@@ -150,9 +164,19 @@ export function MonthCalendar({
           { label: "Sesuai target", color: palette.onTarget },
           { label: "Di bawah target", color: palette.logged },
           { label: "Melebihi", color: palette.overTarget },
+          ...(statuses.includes("unknown")
+            ? [{ label: "Tujuan belum diisi", color: null }]
+            : []),
         ].map((item) => (
           <View key={item.label} style={styles.legendItem}>
-            <View style={[styles.dot, { backgroundColor: item.color }]} />
+            <View
+              style={[
+                styles.dot,
+                item.color
+                  ? { backgroundColor: item.color }
+                  : { borderWidth: 2, borderColor: palette.logged },
+              ]}
+            />
             <ThemedText style={[styles.small, { color: palette.text }]}>
               {item.label}
             </ThemedText>

@@ -40,6 +40,7 @@ import {
   getTodayDateKey,
   toLocalDateKey,
 } from "@/utils/date";
+import { findGoalOn, type GoalRecord } from "@/utils/goal-history";
 import { inferDefaultMealType } from "@/utils/my-foods";
 import { summarizeDailyIntake } from "@/utils/nutrition";
 import {
@@ -67,6 +68,10 @@ interface SwabogaContextValue {
   status: StoreStatus;
   errorMessage: string | null;
   profile: UserProfile | null;
+  /** Goals and targets by the date they started, oldest first. */
+  goalHistory: GoalRecord[];
+  /** The goal and targets of a day, or null when they were never recorded. */
+  getGoalOn: (dateKey: string) => GoalRecord | null;
   selectedDate: string;
   setSelectedDate: (dateKey: string) => void;
   foodLogs: FoodLog[];
@@ -92,6 +97,7 @@ interface SwabogaContextValue {
   getMonthlySummaries: (yearMonthPrefix: string) => Promise<DailyTrendPoint[]>;
   getFoodLogsByDate: (dateKey: string) => Promise<FoodLog[]>;
   saveProfile: (input: ProfileInput) => Promise<UserProfile>;
+  setPastGoal: (goal: GoalType) => Promise<void>;
   addFoodLog: (input: NewFoodLogInput) => Promise<FoodLog>;
   addCustomQuickFood: (input: NewCustomQuickFoodInput) => Promise<void>;
   removeCustomQuickFood: (id: string) => Promise<void>;
@@ -125,6 +131,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   const [repo, setRepo] = useState<SwabogaRepository | null>(null);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [goalHistory, setGoalHistory] = useState<GoalRecord[]>([]);
   const now = useCurrentTime();
   const todayKey = toLocalDateKey(now);
   const [selectedDate, setSelectedDateState] = useState<string>(todayKey);
@@ -156,6 +163,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
 
       const [
         loadedProfile,
+        goals,
         logs,
         myFoods,
         water,
@@ -166,6 +174,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
         rawCustomQuickFoods,
       ] = await Promise.all([
         repository.getProfile(),
+        repository.getGoalHistory(),
         repository.getFoodLogsByDate(dateKey),
         repository.getRecentAndFrequentFoods(6),
         repository.getWaterByDate(dateKey),
@@ -185,6 +194,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       if (loadId !== latestLoadRef.current) return false;
 
       setProfile(loadedProfile);
+      setGoalHistory(goals);
       setFoodLogs(logs);
       setTodayFoodLogs(resolvedTodayLogs);
       setRecentFoods(myFoods.recent);
@@ -296,6 +306,20 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       return saved;
     },
     [loadData, profile, repo]
+  );
+
+  const getGoalOn = useCallback(
+    (dateKey: string) => findGoalOn(goalHistory, dateKey),
+    [goalHistory]
+  );
+
+  const setPastGoal = useCallback(
+    async (goal: GoalType) => {
+      const activeRepo = repo ?? (await getSwabogaRepository());
+      await activeRepo.setPastGoal(goal);
+      await loadData(activeRepo);
+    },
+    [loadData, repo]
   );
 
   const addFoodLog = useCallback(
@@ -540,6 +564,8 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       status,
       errorMessage,
       profile,
+      goalHistory,
+      getGoalOn,
       selectedDate,
       setSelectedDate,
       foodLogs,
@@ -562,6 +588,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       getMonthlySummaries,
       getFoodLogsByDate,
       saveProfile,
+      setPastGoal,
       addFoodLog,
       addCustomQuickFood,
       removeCustomQuickFood,
@@ -579,6 +606,8 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       status,
       errorMessage,
       profile,
+      goalHistory,
+      getGoalOn,
       selectedDate,
       setSelectedDate,
       foodLogs,
@@ -601,6 +630,7 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       getMonthlySummaries,
       getFoodLogsByDate,
       saveProfile,
+      setPastGoal,
       addFoodLog,
       addCustomQuickFood,
       removeCustomQuickFood,

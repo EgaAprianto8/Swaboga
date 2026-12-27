@@ -207,9 +207,24 @@ function getGoalOffset(
 export function calculateNutritionTargets(
   input: ProfileInput
 ): CalorieTargetBreakdown {
+  return calculateTargetsWithOffset(
+    input,
+    getGoalOffset(input.goal, input.goalPace, clampWeight(input.weightKg))
+  );
+}
+
+function clampWeight(weightKg: number): number {
+  return Math.max(30, Math.min(250, weightKg));
+}
+
+/** Same targets, with a given daily surplus or deficit. */
+export function calculateTargetsWithOffset(
+  input: ProfileInput,
+  calorieOffset: number
+): CalorieTargetBreakdown {
   const safeAge = Math.max(12, Math.min(100, input.age));
   const safeHeight = Math.max(100, Math.min(240, input.heightCm));
-  const safeWeight = Math.max(30, Math.min(250, input.weightKg));
+  const safeWeight = clampWeight(input.weightKg);
 
   const genderConstant = input.gender === "male" ? 5 : -161;
   const rawBmr =
@@ -217,7 +232,7 @@ export function calculateNutritionTargets(
   const bmr = Math.round(rawBmr);
   const tdee = Math.round(rawBmr * getActivityMultiplier(input.activityLevel));
 
-  const rawTarget = tdee + getGoalOffset(input.goal, input.goalPace, safeWeight);
+  const rawTarget = tdee + calorieOffset;
   const minSafeFloor = input.gender === "male" ? 1400 : 1200;
   const dailyCalories =
     input.goal === "lose"

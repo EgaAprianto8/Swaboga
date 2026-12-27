@@ -25,7 +25,7 @@ export const WEEKDAYS_MON_FIRST = [
   "Min",
 ] as const;
 
-export type CalendarDayStatus = "empty" | "logged" | "on_target" | "over";
+export type CalendarDayStatus = "empty" | "logged" | "on_target" | "over" | "unknown";
 
 export interface CalendarCell {
   dateKey: string | null;
@@ -118,10 +118,14 @@ export const ON_TARGET_MAX_RATIO = 1.1;
 
 export function classifyCalendarDay(
   totalCalories: number,
-  targetCalories: number
+  /** Null when the target of that day is not known. */
+  targetCalories: number | null
 ): CalendarDayStatus {
   if (totalCalories <= 0) {
     return "empty";
+  }
+  if (targetCalories === null) {
+    return "unknown";
   }
   const safeTarget = targetCalories > 0 ? targetCalories : 2000;
   if (totalCalories > safeTarget * ON_TARGET_MAX_RATIO) {

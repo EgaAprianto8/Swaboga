@@ -32,6 +32,9 @@ function makeTables(foods: [dateKey: string, name: string][]): BackupTables {
     water_logs: [
       makeRow("water_logs", { date_key: "2026-12-01", amount_ml: 500 }),
     ],
+    goal_history: [
+      makeRow("goal_history", { date_key: "2026-12-01", goal: "gain" }),
+    ],
     weight_logs: [],
     barcode_products: [],
   };

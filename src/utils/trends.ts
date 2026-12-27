@@ -9,6 +9,14 @@ import {
 
 export type TrendPeriod = "7d" | "3m" | "1y";
 
+interface DayTarget {
+  dailyCalories: number;
+  targetProteinG: number;
+}
+
+/** Targets of a day, or null when they are not known. */
+type TargetLookup = (dateKey: string) => DayTarget | null;
+
 export interface ChartBucketPoint {
   key: string;
   label: string;
@@ -16,6 +24,8 @@ export interface ChartBucketPoint {
   avgProteinG: number;
   loggedDays: number;
   totalDays: number;
+  /** Average target of the logged days, null when one of them is not known. */
+  targetCalories: number | null;
 }
 
 export interface MultiRangeTrendSummary {
@@ -23,8 +33,28 @@ export interface MultiRangeTrendSummary {
   buckets: ChartBucketPoint[];
   avgCalories: number;
   avgProteinG: number;
-  loggedDaysCount: number;
+  /** Averages of the targets on the counted days, null when one is not known. */
+  target: DayTarget | null;
+  /** Counted days with a known target. */
+  judgedDaysCount: number;
   onTargetDaysCount: number;
+}
+
+/** Without any day, the target of `fallbackKey` counts. */
+function averageTarget(
+  dateKeys: readonly string[],
+  targetOn: TargetLookup,
+  fallbackKey: string
+): DayTarget | null {
+  const targets = (dateKeys.length > 0 ? dateKeys : [fallbackKey]).map(targetOn);
+  const known = targets.filter((target) => target !== null);
+  if (known.length < targets.length) return null;
+  const average = (key: keyof DayTarget) =>
+    Math.round(known.reduce((sum, item) => sum + item[key], 0) / known.length);
+  return {
+    dailyCalories: average("dailyCalories"),
+    targetProteinG: average("targetProteinG"),
+  };
 }
 
 const MONTH_SHORT_ID = [
@@ -77,7 +107,7 @@ export function getTrendRangeStartKey(
  */
 export function buildMultiRangeTrendSummary(
   dailyPoints: readonly DailyTrendPoint[],
-  targetCalories: number,
+  targetOn: TargetLookup,
   period: TrendPeriod,
   todayKey: string
 ): MultiRangeTrendSummary {
@@ -86,6 +116,9 @@ export function buildMultiRangeTrendSummary(
   for (const point of dailyPoints) {
     pointMap.set(point.dateKey, point);
   }
+
+  const caloriesTargetOn = (dateKey: string) =>
+    targetOn(dateKey)?.dailyCalories ?? null;
 
   let buckets: ChartBucketPoint[] = [];
 
@@ -102,6 +135,7 @@ export function buildMultiRangeTrendSummary(
         avgProteinG: protein,
         loggedDays: cal > 0 ? 1 : 0,
         totalDays: 1,
+        targetCalories: caloriesTargetOn(key),
       };
     });
   } else if (period === "3m") {
@@ -110,7 +144,7 @@ export function buildMultiRangeTrendSummary(
       const offsetFromStart = weekIdx * 7;
       let sumCal = 0;
       let sumProtein = 0;
-      let logged = 0;
+      const loggedKeys: string[] = [];
       const firstKey = shiftDateKey(startDateKey, offsetFromStart);
       for (let d = 0; d < 7; d++) {
         const key = shiftDateKey(startDateKey, offsetFromStart + d);
@@ -118,9 +152,10 @@ export function buildMultiRangeTrendSummary(
         if (p && p.totalCalories > 0) {
           sumCal += p.totalCalories;
           sumProtein += p.totalProteinG;
-          logged += 1;
+          loggedKeys.push(key);
         }
       }
+      const logged = loggedKeys.length;
       buckets.push({
         key: firstKey,
         label: formatDayMonth(firstKey),
@@ -129,6 +164,9 @@ export function buildMultiRangeTrendSummary(
           logged > 0 ? Math.round((sumProtein / logged) * 10) / 10 : 0,
         loggedDays: logged,
         totalDays: 7,
+        targetCalories:
+          averageTarget(loggedKeys, targetOn, shiftDateKey(firstKey, 6))
+            ?.dailyCalories ?? null,
       });
     }
   } else {
@@ -140,14 +178,16 @@ export function buildMultiRangeTrendSummary(
       const prefix = `${m.year}-${pad2(m.monthIndex0 + 1)}`;
       let sumCal = 0;
       let sumProtein = 0;
-      let logged = 0;
+      const loggedKeys: string[] = [];
       for (const p of dailyPoints) {
         if (p.dateKey.startsWith(`${prefix}-`) && p.totalCalories > 0) {
           sumCal += p.totalCalories;
           sumProtein += p.totalProteinG;
-          logged += 1;
+          loggedKeys.push(p.dateKey);
         }
       }
+      const logged = loggedKeys.length;
+      const daysInMonth = getMonthDaysCount(m.year, m.monthIndex0);
       buckets.push({
         key: prefix,
         label: MONTH_SHORT_ID[m.monthIndex0],
@@ -155,7 +195,10 @@ export function buildMultiRangeTrendSummary(
         avgProteinG:
           logged > 0 ? Math.round((sumProtein / logged) * 10) / 10 : 0,
         loggedDays: logged,
-        totalDays: getMonthDaysCount(m.year, m.monthIndex0),
+        totalDays: daysInMonth,
+        targetCalories:
+          averageTarget(loggedKeys, targetOn, `${prefix}-${daysInMonth}`)
+            ?.dailyCalories ?? null,
       });
     }
   }
@@ -167,7 +210,8 @@ export function buildMultiRangeTrendSummary(
       p.dateKey <= todayKey &&
       p.totalCalories > 0 &&
       (p.dateKey !== todayKey ||
-        classifyCalendarDay(p.totalCalories, targetCalories) !== "logged")
+        classifyCalendarDay(p.totalCalories, caloriesTargetOn(p.dateKey)) !==
+          "logged")
   );
 
   const loggedDaysCount = periodLoggedPoints.length;
@@ -180,8 +224,13 @@ export function buildMultiRangeTrendSummary(
     0
   );
 
-  const onTargetDaysCount = periodLoggedPoints.filter(
-    (p) => classifyCalendarDay(p.totalCalories, targetCalories) === "on_target"
+  const judgedPoints = periodLoggedPoints.filter(
+    (p) => targetOn(p.dateKey) !== null
+  );
+  const onTargetDaysCount = judgedPoints.filter(
+    (p) =>
+      classifyCalendarDay(p.totalCalories, caloriesTargetOn(p.dateKey)) ===
+      "on_target"
   ).length;
 
   return {
@@ -193,7 +242,12 @@ export function buildMultiRangeTrendSummary(
       loggedDaysCount > 0
         ? Math.round((totalProteinSum / loggedDaysCount) * 10) / 10
         : 0,
-    loggedDaysCount,
+    target: averageTarget(
+      periodLoggedPoints.map((p) => p.dateKey),
+      targetOn,
+      todayKey
+    ),
+    judgedDaysCount: judgedPoints.length,
     onTargetDaysCount,
   };
 }
