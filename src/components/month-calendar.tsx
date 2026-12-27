@@ -126,7 +126,9 @@ export function MonthCalendar({
                   { borderColor: selected ? palette.text : "transparent" },
                 ]}
               >
+                {/* Android draws a square when a flattened view gets its colour later. */}
                 <View
+                  collapsable={false}
                   style={[
                     styles.day,
                     { backgroundColor: fills[status] },
