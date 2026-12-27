@@ -1,28 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { addNutrition, parseIdentification } from "./food-photo-layers";
+import {
+  checkEstimatedFoods,
+  type EstimatedFood,
+  readOtherName,
+} from "./food-photo-layers";
 
-const PLATE = {
-  isFood: true,
-  dishTitle: "Nasi Ayam",
-  notes: "",
-  items: [
-    {
-      name: "Nasi putih",
-      alternatives: [],
-      portionLabel: "1 centong",
-      estimatedGrams: 150,
-      portionSure: true,
-    },
-    {
-      name: "Ayam goreng",
-      alternatives: ["ayam goreng", "Ayam bakar", "Ayam geprek"],
-      portionLabel: "1 potong",
-      estimatedGrams: 100,
-      portionSure: false,
-    },
-  ],
+const RICE: EstimatedFood = {
+  name: "Nasi putih",
+  portionLabel: "1 centong",
+  estimatedGrams: 150,
+  calories: 195,
+  proteinG: 4,
+  carbsG: 42,
+  fatG: 0.5,
+};
+const CHICKEN: EstimatedFood = {
+  name: "Ayam goreng",
+  portionLabel: "1 potong",
+  estimatedGrams: 100,
+  calories: 260,
+  proteinG: 25,
+  carbsG: 4,
+  fatG: 16,
 };
 
 const row = (id: number, kcal: number, p: number, c: number, f: number) => ({
@@ -32,84 +33,76 @@ const row = (id: number, kcal: number, p: number, c: number, f: number) => ({
   carbsPer100g: c,
   fatPer100g: f,
 });
-const RICE = row(1, 130, 2.7, 28, 0.3);
-const FRIED = row(2, 260, 25, 4, 16);
-const GRILLED = row(3, 190, 27, 2, 8);
-
-const identify = (value: unknown = PLATE) =>
-  parseIdentification(JSON.stringify(value));
 const reply = (...foods: unknown[]) => JSON.stringify({ foods });
 
-test("parseIdentification cleans names, portions, and alternatives", () => {
-  const { items } = identify();
-  assert.deepEqual(items[1].alternatives, ["Ayam bakar"]);
-  assert.equal(items[1].portionSure, false);
-
-  const odd = identify({
-    ...PLATE,
-    items: [
-      { name: "Nasi <b>uduk", portionLabel: "1 centong", estimatedGrams: 900, portionSure: true },
-      { name: "Sambal", portionSure: true },
-      { name: " " },
-    ],
-  });
-  assert.equal(odd.items.length, 2);
-  assert.equal(odd.items[0].name, "Nasi b uduk");
-  assert.equal(odd.items[0].portionSure, false);
-  assert.equal(odd.items[1].estimatedGrams, 100);
-  assert.equal(odd.items[1].portionSure, false);
+test("readOtherName skips the same name and unusable answers", () => {
+  assert.equal(
+    readOtherName("Ayam goreng", ["ayam goreng", 5, " ", "Ayam <b>bakar"]),
+    "Ayam b bakar"
+  );
+  assert.equal(readOtherName("Ayam goreng", undefined), undefined);
 });
 
-test("addNutrition multiplies the figures per 100 g by the weight", async () => {
-  let calls = 0;
-  const result = await addNutrition(identify(), async (prompt) => {
-    calls += 1;
-    assert.match(prompt, /1\. Nasi putih\n2\. Ayam goreng\n3\. Ayam bakar/);
-    return reply(RICE, FRIED, GRILLED);
-  });
-  assert.equal(calls, 1);
-  assert.equal(result.items[0].calories, 195);
-  assert.equal(result.items[0].check, undefined);
-  assert.equal(result.items[1].check, "portion");
+test("checkEstimatedFoods asks nothing when every figure is plausible", async () => {
+  const foods = await checkEstimatedFoods([RICE, CHICKEN], async () =>
+    assert.fail("must not ask")
+  );
+  assert.deepEqual(foods, [RICE, CHICKEN]);
+});
+
+test("checkEstimatedFoods looks up wrong figures and other names together", async () => {
+  const prompts: string[] = [];
+  const foods = await checkEstimatedFoods(
+    [
+      { ...RICE, calories: 900 },
+      { ...CHICKEN, otherName: "Ayam bakar" },
+    ],
+    async (prompt) => {
+      prompts.push(prompt);
+      return reply(row(1, 190, 27, 2, 8), row(2, 130, 2.7, 28, 0.3));
+    }
+  );
+  assert.equal(prompts.length, 1);
+  assert.match(
+    prompts[0],
+    /1\. Ayam bakar\n2\. Nasi putih \(jawaban sebelumnya salah/
+  );
+  assert.equal(foods[0].calories, 195);
+  assert.equal(foods[0].check, undefined);
+  assert.equal(foods[1].calories, 260);
   assert.deepEqual(
-    result.items[1].alternatives?.map((item) => [item.name, item.calories]),
+    foods[1].alternatives?.map((item) => [item.name, item.calories]),
     [["Ayam bakar", 190]]
   );
 });
 
-test("addNutrition asks again only for figures that cannot be right", async () => {
-  const prompts: string[] = [];
-  const result = await addNutrition(identify(), async (prompt) => {
-    prompts.push(prompt);
-    return prompts.length === 1
-      ? reply(row(1, 700, 2.7, 28, 0.3), FRIED)
-      : reply(RICE, GRILLED);
-  });
-  assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /1\. Nasi putih \(jawaban sebelumnya salah/);
-  assert.match(prompts[1], /3\. Ayam bakar \(jawaban sebelumnya salah: belum/);
-  assert.doesNotMatch(prompts[1], /2\. Ayam goreng/);
-  assert.equal(result.items[0].calories, 195);
-  assert.equal(result.items[0].check, undefined);
+test("checkEstimatedFoods hides another name with about the same calories", async () => {
+  const [food] = await checkEstimatedFoods(
+    [{ ...RICE, otherName: "Nasi merah" }],
+    async () => reply(row(1, 125, 2.7, 27, 0.5))
+  );
+  assert.equal(food.alternatives, undefined);
 });
 
-test("addNutrition repairs and marks figures that stay wrong", async () => {
-  let calls = 0;
-  const result = await addNutrition(identify(), async () => {
-    calls += 1;
-    if (calls === 2) throw new Error("503");
-    return reply(row(1, 700, 2.7, 28, 0.3), GRILLED);
-  });
-  assert.equal(result.items.length, 1);
-  assert.equal(result.items[0].check, "nutrition");
-  assert.equal(result.items[0].calories, 188);
-  assert.deepEqual(result.unmatchedFoods, ["Ayam goreng"]);
+test("checkEstimatedFoods repairs and marks foods when the lookup fails", async () => {
+  const [rice, chicken] = await checkEstimatedFoods(
+    [
+      { ...RICE, calories: 900 },
+      { ...CHICKEN, estimatedGrams: 100, otherName: "Ayam bakar" },
+    ],
+    async () => {
+      throw new Error("503");
+    }
+  );
+  assert.equal(rice.check, "nutrition");
+  assert.ok(rice.calories < 200);
+  assert.deepEqual(chicken, CHICKEN);
 });
 
-test("addNutrition skips the lookup when the photo has no food", async () => {
-  const result = await addNutrition(
-    identify({ isFood: false, dishTitle: "", notes: "", items: [] }),
+test("checkEstimatedFoods marks a weight that does not fit its unit", async () => {
+  const [rice] = await checkEstimatedFoods(
+    [{ ...RICE, estimatedGrams: 900, calories: 1170, proteinG: 24, carbsG: 252, fatG: 3 }],
     async () => assert.fail("must not ask")
   );
-  assert.equal(result.isFood, false);
+  assert.equal(rice.check, "portion");
 });

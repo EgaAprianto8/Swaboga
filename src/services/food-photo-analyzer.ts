@@ -12,14 +12,13 @@ import { MEAL_OPTIONS } from "../utils/nutrition";
 import { guardAnalyzedItem } from "../utils/nutrition-guard";
 import type { MealType } from "../types/nutrition";
 import {
-  addNutrition,
-  type FoodIdentification,
-  IDENTIFY_INSTRUCTION,
-  IDENTIFY_SCHEMA,
+  checkEstimatedFoods,
+  type EstimatedFood,
   NUTRITION_INSTRUCTION,
   NUTRITION_SCHEMA,
-  parseIdentification,
-  parseJsonObject,
+  PHOTO_ALTERNATIVES_SCHEMA,
+  PHOTO_INSTRUCTION,
+  readOtherName,
 } from "./food-photo-layers";
 
 export class FoodInputGuardError extends Error {
@@ -72,20 +71,16 @@ export interface AnalyzeFoodTextParams {
   queryText: string;
 }
 
+/** Flash-Lite is often busy for only a moment, so it is tried twice. */
 export const FOOD_ANALYSIS_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
 ] as const;
 
-/**
- * The stronger model reads the photo. Its free quota is small, so it gets one
- * request per photo and everything else uses Flash-Lite first.
- */
-const PHOTO_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
-
 const GEMINI_INTERACTIONS_API_VERSION = "v1beta";
 const GEMINI_REQUEST_TIMEOUT_MS = 25_000;
-const PHOTO_REQUEST_TIMEOUT_MS = 45_000;
+const SAME_MODEL_RETRY_MS = 1_500;
 
 const FOOD_ANALYSIS_SCHEMA = {
   type: "object",
@@ -135,6 +130,26 @@ const FOOD_ANALYSIS_SCHEMA = {
     },
   },
   required: ["isFood", "dishTitle", "confidence", "notes", "items"],
+} as const;
+
+const FOOD_ITEM_SCHEMA = FOOD_ANALYSIS_SCHEMA.properties.items.items;
+
+const PHOTO_ANALYSIS_SCHEMA = {
+  ...FOOD_ANALYSIS_SCHEMA,
+  properties: {
+    ...FOOD_ANALYSIS_SCHEMA.properties,
+    items: {
+      type: "array",
+      items: {
+        ...FOOD_ITEM_SCHEMA,
+        properties: {
+          ...FOOD_ITEM_SCHEMA.properties,
+          alternatives: PHOTO_ALTERNATIVES_SCHEMA,
+        },
+        required: [...FOOD_ITEM_SCHEMA.required, "alternatives"],
+      },
+    },
+  },
 } as const;
 
 const TEXT_SYSTEM_INSTRUCTION =
@@ -247,8 +262,27 @@ export function buildTkpiReferenceHints(
   };
 }
 
-export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResult {
-  const parsed = parseJsonObject(rawText);
+type FoodEstimate = Omit<FoodPhotoAnalysisResult, "items"> & {
+  items: EstimatedFood[];
+};
+
+function parseEstimate(rawText: string): FoodEstimate {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error("Respons analisis kosong. Silakan coba lagi.");
+  }
+
+  const cleanedJson = trimmed
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(cleanedJson) as Record<string, unknown>;
+  } catch {
+    throw new Error("Format jawaban analisis tidak valid. Silakan coba ulang.");
+  }
 
   const isFood = Boolean(parsed.isFood);
   const dishTitle =
@@ -267,7 +301,7 @@ export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResul
   const rawItems = Array.isArray(parsed.items)
     ? parsed.items.slice(0, MAX_ITEMS_PER_ANALYSIS)
     : [];
-  const items: AnalyzedFoodItem[] = rawItems
+  const items: EstimatedFood[] = rawItems
     .filter((item): item is Record<string, unknown> =>
       Boolean(item && typeof item === "object")
     )
@@ -290,10 +324,10 @@ export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResul
         proteinG: round1(clampRange(item.proteinG, 0, 500, 0)),
         carbsG: round1(clampRange(item.carbsG, 0, 800, 0)),
         fatG: round1(clampRange(item.fatG, 0, 500, 0)),
+        otherName: readOtherName(name, item.alternatives),
       };
     })
-    .filter((item) => item.calories > 0 || item.estimatedGrams > 0)
-    .map(guardAnalyzedItem);
+    .filter((item) => item.calories > 0 || item.estimatedGrams > 0);
 
   return {
     isFood,
@@ -301,6 +335,14 @@ export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResul
     confidence,
     notes,
     items,
+  };
+}
+
+export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResult {
+  const { items, ...estimate } = parseEstimate(rawText);
+  return {
+    ...estimate,
+    items: items.map(({ otherName: _, ...item }) => guardAnalyzedItem(item)),
   };
 }
 
@@ -320,6 +362,10 @@ export function isTransientGeminiCapacityError(err: unknown): boolean {
 
 function isTimeoutError(err: unknown): boolean {
   return /timeout|timed out/i.test(err instanceof Error ? err.message : String(err));
+}
+
+function isTemporaryError(err: unknown): boolean {
+  return isTransientGeminiCapacityError(err) || isTimeoutError(err);
 }
 
 export function mapFriendlyApiError(err: unknown): Error {
@@ -367,7 +413,7 @@ export function mapFriendlyApiError(err: unknown): Error {
 }
 
 /**
- * Tries each candidate model once; falls back to the next model only when the
+ * Tries the listed models in order; moves on to the next one only when the
  * failure is temporary, by default a capacity/rate-limit response (503 / 429).
  */
 export async function executeWithModelFallback<T>(
@@ -388,15 +434,13 @@ export async function executeWithModelFallback<T>(
       if (!hasFallback || !shouldFallBack(err)) {
         throw err;
       }
+      if (models[i + 1] === model) {
+        await new Promise((resolve) => setTimeout(resolve, SAME_MODEL_RETRY_MS));
+      }
     }
   }
 
   throw lastError;
-}
-
-/** Flash-Lite barely reasons unless asked to, and it is the weaker model. */
-function thinkingLevelFor(model: string): "medium" | "high" {
-  return model.includes("lite") ? "high" : "medium";
 }
 
 async function requestStructuredAnswer(params: {
@@ -404,9 +448,7 @@ async function requestStructuredAnswer(params: {
   systemInstruction: string;
   input: InteractionInputPayload;
   schema: object;
-  models?: readonly string[];
-  timeoutMs?: number;
-  shouldFallBack?: (err: unknown) => boolean;
+  thinkingLevel?: "high";
 }): Promise<{ rawText: string; modelUsed: string }> {
   const trimmedKey = params.apiKey.trim();
   if (!trimmedKey) {
@@ -423,7 +465,7 @@ async function requestStructuredAnswer(params: {
     });
 
     const { result: rawText, modelUsed } = await executeWithModelFallback(
-      params.models ?? FOOD_ANALYSIS_MODELS,
+      FOOD_ANALYSIS_MODELS,
       async (model) => {
         const interaction = await client.interactions.create(
           {
@@ -437,16 +479,18 @@ async function requestStructuredAnswer(params: {
               mime_type: "application/json",
               schema: params.schema as Record<string, unknown>,
             },
-            generation_config: { thinking_level: thinkingLevelFor(model) },
+            generation_config: params.thinkingLevel && {
+              thinking_level: params.thinkingLevel,
+            },
           },
           {
             retries: { strategy: "none" },
-            timeout_ms: params.timeoutMs ?? GEMINI_REQUEST_TIMEOUT_MS,
+            timeout_ms: GEMINI_REQUEST_TIMEOUT_MS,
           }
         );
         return interaction.output_text ?? "";
       },
-      params.shouldFallBack
+      isTemporaryError
     );
     return { rawText, modelUsed };
   } catch (err) {
@@ -454,16 +498,9 @@ async function requestStructuredAnswer(params: {
   }
 }
 
-/** A photo that was read but whose nutrition failed, so a retry can skip a step. */
-let unfinishedPhoto: {
-  key: string;
-  identification: FoodIdentification;
-  modelUsed: string;
-} | null = null;
-
 /**
- * Reads the photo first, then looks up nutrition for the foods it found, so one
- * wrong guess does not carry over into every figure.
+ * Estimates the foods from the photo, then checks every figure and looks up the
+ * other names a food could have.
  */
 export async function analyzeFoodPhoto({
   apiKey,
@@ -500,50 +537,36 @@ export async function analyzeFoodPhoto({
 
   const mealLabel = MEAL_OPTIONS.find((m) => m.value === mealType)?.label;
   const mealHint = mealLabel ? ` Waktu makan: ${mealLabel}.` : "";
-  const contextText = safeContext
-    ? `\nKeterangan pengguna:\n${wrapUntrustedInputTag("user_context", safeContext)}`
-    : "";
-  const promptText = `Kenali makanan dan porsinya pada foto ini.${mealHint}${contextText}`;
+  const promptText = safeContext
+    ? `Analisis makanan pada foto ini.${mealHint} Konteks tambahan pengguna:\n${wrapUntrustedInputTag("user_context", safeContext)}\nPecah setiap komponen hidangan beserta perkiraan gramasi, kalori, protein, karbohidrat, dan lemak.`
+    : `Analisis makanan pada foto ini.${mealHint} Pecah setiap komponen hidangan beserta perkiraan gramasi, kalori, protein, karbohidrat, dan lemak.`;
 
   photoAiLimiter.recordAttempt();
-  const key = `${promptText}|${cleanBase64}`;
-  if (unfinishedPhoto?.key !== key) {
-    const answer = await requestStructuredAnswer({
-      apiKey,
-      systemInstruction: IDENTIFY_INSTRUCTION,
-      schema: IDENTIFY_SCHEMA,
-      models: PHOTO_MODELS,
-      timeoutMs: PHOTO_REQUEST_TIMEOUT_MS,
-      shouldFallBack: (err) =>
-        isTransientGeminiCapacityError(err) || isTimeoutError(err),
-      input: [
-        { type: "text", text: promptText },
-        {
-          type: "image",
-          data: cleanBase64,
-          mime_type: normalizeImageMimeType(mimeType),
-        },
-      ],
-    });
-    unfinishedPhoto = {
-      key,
-      identification: parseIdentification(answer.rawText),
-      modelUsed: answer.modelUsed,
-    };
-  }
-
-  const { identification, modelUsed } = unfinishedPhoto;
-  const result = await addNutrition(identification, async (prompt) => {
+  const { rawText, modelUsed } = await requestStructuredAnswer({
+    apiKey,
+    systemInstruction: PHOTO_INSTRUCTION,
+    schema: PHOTO_ANALYSIS_SCHEMA,
+    input: [
+      { type: "text", text: promptText },
+      {
+        type: "image",
+        data: cleanBase64,
+        mime_type: normalizeImageMimeType(mimeType),
+      },
+    ],
+  });
+  const estimate = parseEstimate(rawText);
+  const items = await checkEstimatedFoods(estimate.items, async (prompt) => {
     const answer = await requestStructuredAnswer({
       apiKey,
       systemInstruction: NUTRITION_INSTRUCTION,
       schema: NUTRITION_SCHEMA,
+      thinkingLevel: "high",
       input: prompt,
     });
     return answer.rawText;
   });
-  unfinishedPhoto = null;
-  return { ...result, modelUsed };
+  return { ...estimate, items, modelUsed };
 }
 
 export async function analyzeFoodText({

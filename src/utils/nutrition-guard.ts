@@ -106,17 +106,28 @@ export function applyNutrition(
   };
 }
 
-/** Checks a food analysed in one step and repairs figures that cannot be right. */
-export function guardAnalyzedItem(item: AnalyzedFoodItem): AnalyzedFoodItem {
-  // Rounding distorts the figures per 100 g of very small portions.
-  if (item.estimatedGrams < 10) return item;
+function toPer100g(item: AnalyzedFoodItem): NutritionPer100g {
   const factor = 100 / item.estimatedGrams;
-  const per100g = {
+  return {
     kcal: item.calories * factor,
     proteinG: item.proteinG * factor,
     carbsG: item.carbsG * factor,
     fatG: item.fatG * factor,
   };
-  if (!findNutritionIssue(item.name, per100g)) return item;
-  return { ...applyNutrition(item, repairNutrition(per100g)), check: "nutrition" };
+}
+
+/** Explains why the figures of an analysed food cannot be right, or returns null. */
+export function findItemIssue(item: AnalyzedFoodItem): string | null {
+  // Rounding distorts the figures per 100 g of very small portions.
+  if (item.estimatedGrams < 10) return null;
+  return findNutritionIssue(item.name, toPer100g(item));
+}
+
+/** Repairs and marks an analysed food whose figures cannot be right. */
+export function guardAnalyzedItem(item: AnalyzedFoodItem): AnalyzedFoodItem {
+  if (!findItemIssue(item)) return item;
+  return {
+    ...applyNutrition(item, repairNutrition(toPer100g(item))),
+    check: "nutrition",
+  };
 }
