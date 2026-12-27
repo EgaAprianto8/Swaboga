@@ -77,6 +77,12 @@ export function formatDisplayDate(
   return `${dayName}, ${date.getDate()} ${monthName}`;
 }
 
+/** For example "27 Des 2026, 21.05". */
+export function formatDateTime(date: Date): string {
+  const day = `${date.getDate()} ${MONTH_SHORT_ID[date.getMonth()]} ${date.getFullYear()}`;
+  return `${day}, ${pad2(date.getHours())}.${pad2(date.getMinutes())}`;
+}
+
 export function formatShortWeekday(dateKey: string): string {
   const date = parseDateKey(dateKey);
   return DAY_SHORT_ID[date.getDay()];

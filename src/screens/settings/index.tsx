@@ -5,11 +5,13 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { SectionTitle, Segmented } from "@/components/controls";
 import { MenuRow } from "@/components/form-controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
+import { useCloudBackup } from "@/hooks/use-cloud-backup";
 import { useAppUpdate } from "@/hooks/use-app-update";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { getStoredApiKey } from "@/services/api-key-storage";
 import { APP_UPDATES_SUPPORTED, INSTALLED_VERSION } from "@/services/app-update";
+import { CLOUD_BACKUP_SUPPORTED } from "@/services/cloud-backup";
 import { formatNumber } from "@/utils/number";
 import { describeActiveReminders } from "@/utils/reminders";
 
@@ -18,6 +20,7 @@ export function SettingsHubScreen() {
   const { mode, palette, setThemeMode } = useAppTheme();
   const { profile, reminderSettings } = useSwaboga();
   const { available } = useAppUpdate();
+  const { email, linked } = useCloudBackup();
   const [activeKeys, setActiveKeys] = useState({ gemini: false, roboflow: false });
 
   useFocusEffect(
@@ -56,6 +59,16 @@ export function SettingsHubScreen() {
             }
             onPress={() => router.push(profile ? "/edit-profile" : "/onboarding")}
           />
+          {CLOUD_BACKUP_SUPPORTED ? (
+            <MenuRow
+              icon="cloud"
+              title="Akun dan cadangan"
+              status={
+                linked && email ? email : email ? "Perlu dipilih" : "Belum masuk"
+              }
+              onPress={() => router.push("/account")}
+            />
+          ) : null}
           <MenuRow
             icon="key"
             title="API key Gemini"

@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/button";
-import { ErrorNote, IconButton } from "@/components/controls";
+import { ErrorNote, IconButton, TextLink } from "@/components/controls";
 import {
   ChoiceList,
   StepperRow,
@@ -22,6 +22,7 @@ import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
+import { CLOUD_BACKUP_SUPPORTED } from "@/services/cloud-backup";
 import type { ActivityLevel, Gender, GoalType } from "@/types/nutrition";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
@@ -164,6 +165,12 @@ export function OnboardingScreen() {
             onChange={setGender}
             minHeight={96}
           />
+          {CLOUD_BACKUP_SUPPORTED && !initialHasProfile ? (
+            <TextLink
+              title="Punya cadangan? Masuk dengan Google"
+              onPress={() => router.push("/account")}
+            />
+          ) : null}
         </>
       ),
     },

@@ -13,9 +13,17 @@ import type {
   UserProfile,
   WeightLog,
 } from "@/types/nutrition";
+import {
+  BACKUP_COLUMNS,
+  BACKUP_TABLES,
+  type BackupRow,
+  type BackupTables,
+} from "@/utils/backup";
 import { toBarcodeKey } from "@/utils/barcode-product";
 import { calculateNutritionTargets } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
+import { CUSTOM_QUICK_FOODS_STORAGE_KEY } from "@/utils/quick-foods";
+import { REMINDER_SETTINGS_STORAGE_KEY } from "@/utils/reminders";
 
 function applyFoodLogPatch(current: FoodLog, patch: FoodLogUpdateInput): FoodLog {
   return {
@@ -918,6 +926,70 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
 }
 
 let repositoryPromise: Promise<SwabogaRepository> | null = null;
+
+/** Settings that belong to the user. The rest is about this phone only. */
+const BACKED_UP_SETTINGS = [
+  REMINDER_SETTINGS_STORAGE_KEY,
+  CUSTOM_QUICK_FOODS_STORAGE_KEY,
+];
+
+async function openBackupDatabase(): Promise<SQLite.SQLiteDatabase> {
+  await getSwabogaRepository();
+  return SQLite.openDatabaseAsync(DB_NAME);
+}
+
+export async function exportTables(): Promise<BackupTables> {
+  const db = await openBackupDatabase();
+  const tables = {} as BackupTables;
+  // One transaction, so all tables come from the same moment.
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    for (const table of BACKUP_TABLES) {
+      const columns = BACKUP_COLUMNS[table];
+      const rows = await tx.getAllAsync<BackupRow>(
+        `SELECT ${columns.join(", ")} FROM ${table} ORDER BY ${columns[0]}`
+      );
+      tables[table] =
+        table === "app_settings"
+          ? rows.filter((row) => BACKED_UP_SETTINGS.includes(String(row.key)))
+          : rows;
+    }
+  });
+  return tables;
+}
+
+/** Replaces the user's data on this phone. Changes nothing when it fails. */
+export async function importTables(tables: BackupTables): Promise<void> {
+  const db = await openBackupDatabase();
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    for (const table of BACKUP_TABLES) {
+      const columns = BACKUP_COLUMNS[table];
+      if (table === "app_settings") {
+        await tx.runAsync(
+          `DELETE FROM app_settings WHERE key IN (${BACKED_UP_SETTINGS.map(() => "?").join(", ")})`,
+          BACKED_UP_SETTINGS
+        );
+      } else {
+        await tx.runAsync(`DELETE FROM ${table}`);
+      }
+      const insert = await tx.prepareAsync(
+        `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+      );
+      try {
+        for (const row of tables[table] ?? []) {
+          if (
+            table === "app_settings" &&
+            !BACKED_UP_SETTINGS.includes(String(row.key))
+          ) {
+            continue;
+          }
+          await insert.executeAsync(columns.map((column) => row[column] ?? null));
+        }
+      } finally {
+        await insert.finalizeAsync();
+      }
+    }
+  });
+}
 
 export function getSwabogaRepository(): Promise<SwabogaRepository> {
   if (repositoryPromise) {

@@ -1,0 +1,18 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One backup per account, split into "main" and one part per month of food.
+    // Everything that is not listed here is refused.
+    match /users/{uid}/backup/{part} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && part.matches('^(main|food-[0-9]{4}-[0-9]{2})$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() < 900000
+        && request.resource.data.updatedAt == request.time;
+    }
+  }
+}
