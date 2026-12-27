@@ -16,6 +16,7 @@ import { HeadStatusBar } from "@/components/head-status-bar";
 import { KaloopLogo } from "@/components/kaloop-logo";
 import { MealJournal } from "@/components/meal-journal";
 import { ThemedText } from "@/components/themed-text";
+import { UpdateNotice } from "@/components/update-notice";
 import { WaterCard } from "@/components/water-card";
 import { useCurrentTime } from "@/hooks/use-current-time";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
@@ -211,6 +212,7 @@ export function DashboardScreen() {
         </View>
 
         <View style={[styles.content, { backgroundColor: palette.bg }]}>
+          <UpdateNotice />
           <View>
             <SectionTitle
               title="Jurnal makan"

@@ -5,9 +5,11 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { SectionTitle, Segmented } from "@/components/controls";
 import { MenuRow } from "@/components/form-controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
+import { useAppUpdate } from "@/hooks/use-app-update";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { getStoredApiKey } from "@/services/api-key-storage";
+import { APP_UPDATES_SUPPORTED, INSTALLED_VERSION } from "@/services/app-update";
 import { formatNumber } from "@/utils/number";
 import { describeActiveReminders } from "@/utils/reminders";
 
@@ -15,6 +17,7 @@ export function SettingsHubScreen() {
   const router = useRouter();
   const { mode, palette, setThemeMode } = useAppTheme();
   const { profile, reminderSettings } = useSwaboga();
+  const { available } = useAppUpdate();
   const [activeKeys, setActiveKeys] = useState({ gemini: false, roboflow: false });
 
   useFocusEffect(
@@ -77,6 +80,16 @@ export function SettingsHubScreen() {
             status={describeActiveReminders(reminderSettings)}
             onPress={() => router.push("/settings-reminders")}
           />
+          {APP_UPDATES_SUPPORTED ? (
+            <MenuRow
+              icon="download"
+              title="Versi Kaloop"
+              status={
+                available ? `${available.version} tersedia` : INSTALLED_VERSION
+              }
+              onPress={() => router.push("/app-update")}
+            />
+          ) : null}
         </View>
         <View>
           <SectionTitle title="Tampilan" />

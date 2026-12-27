@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Switch, View } from "react-native";
 
 import { IconButton, MacroLegend } from "@/components/controls";
 import { Icon, type IconName } from "@/components/icon";
@@ -186,6 +186,30 @@ export function MenuRow({
       </View>
       <Icon name="right" size={20} color={palette.textMuted} />
     </Pressable>
+  );
+}
+
+export function ToggleSwitch({
+  label,
+  value,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  value: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const { isDark, palette } = useAppTheme();
+  return (
+    <Switch
+      accessibilityLabel={label}
+      disabled={disabled}
+      value={value}
+      onValueChange={onChange}
+      trackColor={{ false: palette.logged, true: palette.accent }}
+      thumbColor={isDark && value ? palette.onTint : "#FFFFFF"}
+    />
   );
 }
 

@@ -12,6 +12,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { Platform, StyleSheet, View } from "react-native";
 
+import { AppUpdateProvider } from "@/hooks/use-app-update";
 import { SwabogaProvider } from "@/hooks/use-swaboga-store";
 import { AppThemeProvider, useAppTheme } from "@/hooks/use-theme-mode";
 import { ToastProvider } from "@/hooks/use-toast";
@@ -55,96 +56,105 @@ function RootNavigator() {
       <StatusBar style={isDark ? "light" : "dark"} />
       <ToastProvider>
         <SwabogaProvider>
-          <Stack
-            screenOptions={{
-              headerStyle: { backgroundColor: palette.surface },
-              headerTintColor: palette.text,
-              headerShadowVisible: false,
-              contentStyle: { backgroundColor: palette.bg },
-            }}
-          >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen
-              name="onboarding"
-              options={{
-                title: "Profil dan target",
-                headerShown: false,
+          <AppUpdateProvider>
+            <Stack
+              screenOptions={{
+                headerStyle: { backgroundColor: palette.surface },
+                headerTintColor: palette.text,
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: palette.bg },
               }}
-            />
-            <Stack.Screen
-              name="edit-profile"
-              options={{
-                title: "Ubah profil",
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="add-food"
-              options={{
-                title: "Catat makanan",
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="barcode-scanner"
-              options={{
-                title: "Scan barcode",
-                headerShown: false,
-                presentation: "modal",
-              }}
-            />
-            <Stack.Screen
-              name="food-scanner"
-              options={{
-                title: "Pindai makanan",
-                headerShown: false,
-                presentation: "modal",
-              }}
-            />
-            <Stack.Screen
-              name="food-journal"
-              options={{
-                title: "Jurnal makan",
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="reminders"
-              options={{
-                title: "Pengingat makan",
-                headerShown: false,
-                presentation: "modal",
-              }}
-            />
-            <Stack.Screen
-              name="settings"
-              options={{
-                title: "Pengaturan",
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="settings-api-key"
-              options={{
-                title: "API key",
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="settings-widget"
-              options={{
-                title: "Widget layar utama",
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="settings-reminders"
-              options={{
-                title: "Pengingat makan",
-                headerShown: false,
-              }}
-            />
-          </Stack>
+            >
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen
+                name="onboarding"
+                options={{
+                  title: "Profil dan target",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="edit-profile"
+                options={{
+                  title: "Ubah profil",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="add-food"
+                options={{
+                  title: "Catat makanan",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="barcode-scanner"
+                options={{
+                  title: "Scan barcode",
+                  headerShown: false,
+                  presentation: "modal",
+                }}
+              />
+              <Stack.Screen
+                name="food-scanner"
+                options={{
+                  title: "Pindai makanan",
+                  headerShown: false,
+                  presentation: "modal",
+                }}
+              />
+              <Stack.Screen
+                name="food-journal"
+                options={{
+                  title: "Jurnal makan",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="reminders"
+                options={{
+                  title: "Pengingat makan",
+                  headerShown: false,
+                  presentation: "modal",
+                }}
+              />
+              <Stack.Screen
+                name="settings"
+                options={{
+                  title: "Pengaturan",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="settings-api-key"
+                options={{
+                  title: "API key",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="app-update"
+                options={{
+                  title: "Versi Kaloop",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="settings-widget"
+                options={{
+                  title: "Widget layar utama",
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="settings-reminders"
+                options={{
+                  title: "Pengingat makan",
+                  headerShown: false,
+                }}
+              />
+            </Stack>
+          </AppUpdateProvider>
         </SwabogaProvider>
       </ToastProvider>
     </ThemeProvider>

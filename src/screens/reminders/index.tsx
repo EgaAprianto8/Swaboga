@@ -1,9 +1,10 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Switch, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { Button } from "@/components/button";
 import { TextLink } from "@/components/controls";
+import { ToggleSwitch } from "@/components/form-controls";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { ThemedInput } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
@@ -104,7 +105,7 @@ export function RemindersScreen() {
       >
         <View style={[styles.master, { backgroundColor: palette.panel }]}>
           <ThemedText variant="headline">Semua pengingat</ThemedText>
-          <ReminderSwitch
+          <ToggleSwitch
             label="Semua pengingat"
             disabled={busy}
             value={reminderSettings.enabled}
@@ -155,30 +156,6 @@ export function RemindersScreen() {
         />
       </ScrollView>
     </View>
-  );
-}
-
-function ReminderSwitch({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: boolean;
-  disabled: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  const { isDark, palette } = useAppTheme();
-  return (
-    <Switch
-      accessibilityLabel={label}
-      disabled={disabled}
-      value={value}
-      onValueChange={onChange}
-      trackColor={{ false: palette.logged, true: palette.accent }}
-      thumbColor={isDark && value ? palette.onTint : "#FFFFFF"}
-    />
   );
 }
 
@@ -240,7 +217,7 @@ function ReminderRow({
           },
         ]}
       />
-      <ReminderSwitch
+      <ToggleSwitch
         label={`Pengingat ${schedule.label}`}
         disabled={disabled}
         value={schedule.enabled}
