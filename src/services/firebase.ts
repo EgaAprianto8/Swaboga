@@ -95,7 +95,7 @@ export function createFirebaseClient(
       throw new FirebaseError("signed-out", "Masuk lagi dengan Google.");
     }
     if (response.status === 429 || status === "RESOURCE_EXHAUSTED") {
-      throw new FirebaseError("server", "Kuota cadangan habis. Coba besok.");
+      throw new FirebaseError("server", "Penyimpanan cadangan sedang penuh. Catatan di HP tetap aman.");
     }
     throw new FirebaseError(
       "server",

@@ -1,6 +1,9 @@
 export const BACKUP_SCHEMA = 1;
-/** The security rules refuse longer parts, and Firestore stops at 1 MiB. */
-const MAX_PART_LENGTH = 900_000;
+/** firestore.rules refuses longer parts, so one account cannot fill the database. */
+const MAX_MAIN_LENGTH = 500_000;
+const MAX_FOOD_LENGTH = 200_000;
+/** First year that firestore.rules gives a part per month. */
+const FIRST_YEAR = 2025;
 
 type Cell = string | number | null;
 export type BackupRow = Record<string, Cell>;
@@ -63,6 +66,28 @@ export type BackupTable = keyof typeof BACKUP_COLUMNS;
 export const BACKUP_TABLES = Object.keys(BACKUP_COLUMNS) as BackupTable[];
 
 export const MAIN_PART = "main";
+/** Food from dates outside the years that have a part per month. */
+const OTHER_FOOD_PART = "food-other";
+
+/** Rows without repeated column names, which more than halves the size. */
+interface PackedTable {
+  columns: string[];
+  rows: Cell[][];
+}
+
+function packRows(table: BackupTable, rows: BackupRow[]): PackedTable {
+  const columns = [...BACKUP_COLUMNS[table]];
+  return {
+    columns,
+    rows: rows.map((row) => columns.map((column) => row[column] ?? null)),
+  };
+}
+
+function unpackRows({ columns, rows }: PackedTable): BackupRow[] {
+  return rows.map((row) =>
+    Object.fromEntries(columns.map((column, index) => [column, row[index]]))
+  );
+}
 
 interface MainPayload {
   schema: number;
@@ -70,7 +95,7 @@ interface MainPayload {
   deviceId: string;
   /** Hash of every other part, so a restore can tell that nothing is missing. */
   parts: Record<string, string>;
-  tables: Omit<BackupTables, "food_logs">;
+  tables: Partial<Record<BackupTable, PackedTable>>;
 }
 
 /** Payload of each part by its id. */
@@ -90,15 +115,22 @@ export function hashText(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
+function foodPartId(dateKey: string, currentYear: number): string {
+  const year = Number(dateKey.slice(0, 4));
+  return year >= FIRST_YEAR && year <= currentYear + 1
+    ? `food-${dateKey.slice(0, 7)}`
+    : OTHER_FOOD_PART;
+}
+
 /** One part per month of food, so a normal day uploads only the current month. */
 export function splitBackup(
   tables: BackupTables,
-  deviceId: string
+  deviceId: string,
+  currentYear = new Date().getFullYear()
 ): BackupParts {
-  const { food_logs: foodLogs, ...rest } = tables;
   const months = new Map<string, BackupRow[]>();
-  for (const row of foodLogs) {
-    const id = `food-${String(row.date_key).slice(0, 7)}`;
+  for (const row of tables.food_logs) {
+    const id = foodPartId(String(row.date_key), currentYear);
     const rows = months.get(id);
     if (rows) rows.push(row);
     else months.set(id, [row]);
@@ -106,19 +138,28 @@ export function splitBackup(
 
   const parts: BackupParts = {};
   const hashes: Record<string, string> = {};
-  for (const id of [...months.keys()].sort()) {
-    parts[id] = JSON.stringify(months.get(id));
+  for (const [id, rows] of [...months].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    parts[id] = JSON.stringify(packRows("food_logs", rows));
     hashes[id] = hashText(parts[id]);
   }
   const main: MainPayload = {
     schema: BACKUP_SCHEMA,
     deviceId,
     parts: hashes,
-    tables: rest,
+    tables: Object.fromEntries(
+      BACKUP_TABLES.filter((table) => table !== "food_logs").map((table) => [
+        table,
+        packRows(table, tables[table]),
+      ])
+    ),
   };
   parts[MAIN_PART] = JSON.stringify(main);
 
-  if (Object.values(parts).some((part) => part.length >= MAX_PART_LENGTH)) {
+  const isTooLong = Object.entries(parts).some(
+    ([id, payload]) =>
+      payload.length > (id === MAIN_PART ? MAX_MAIN_LENGTH : MAX_FOOD_LENGTH)
+  );
+  if (isTooLong) {
     throw new Error("Catatan terlalu besar untuk dicadangkan.");
   }
   return parts;
@@ -145,15 +186,20 @@ export function readMainPart(payload: string): MainPayload {
 export function joinBackup(parts: BackupParts): BackupTables {
   if (!parts[MAIN_PART]) throw new Error("Cadangan tidak lengkap.");
   const main = readMainPart(parts[MAIN_PART]);
-  const foodLogs: BackupRow[] = [];
+  const tables = Object.fromEntries(
+    BACKUP_TABLES.map((table) => {
+      const packed = main.tables[table];
+      return [table, packed ? unpackRows(packed) : []];
+    })
+  ) as BackupTables;
   for (const [id, hash] of Object.entries(main.parts)) {
     const payload = parts[id];
     if (payload === undefined || hashText(payload) !== hash) {
       throw new Error("Cadangan tidak lengkap. Coba lagi sebentar lagi.");
     }
-    foodLogs.push(...(JSON.parse(payload) as BackupRow[]));
+    tables.food_logs.push(...unpackRows(JSON.parse(payload) as PackedTable));
   }
-  return { ...main.tables, food_logs: foodLogs };
+  return tables;
 }
 
 export interface BackupChanges {

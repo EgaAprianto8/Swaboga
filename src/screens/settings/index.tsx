@@ -20,7 +20,7 @@ export function SettingsHubScreen() {
   const { mode, palette, setThemeMode } = useAppTheme();
   const { profile, reminderSettings } = useSwaboga();
   const { available } = useAppUpdate();
-  const { email, linked } = useCloudBackup();
+  const { email, linked, problem } = useCloudBackup();
   const [activeKeys, setActiveKeys] = useState({ gemini: false, roboflow: false });
 
   useFocusEffect(
@@ -64,7 +64,13 @@ export function SettingsHubScreen() {
               icon="cloud"
               title="Akun dan cadangan"
               status={
-                linked && email ? email : email ? "Perlu dipilih" : "Belum masuk"
+                problem
+                  ? "Cadangan gagal, ketuk untuk melihat"
+                  : linked && email
+                    ? email
+                    : email
+                      ? "Pilih data yang dipakai"
+                      : "Belum masuk"
               }
               onPress={() => router.push("/account")}
             />

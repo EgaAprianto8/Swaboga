@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  BACKUP_COLUMNS,
+  type BackupRow,
+  type BackupTable,
   type BackupTables,
   diffBackup,
   hashParts,
@@ -14,17 +17,21 @@ import {
   createBackupEngine,
 } from "./backup-engine";
 
+function makeRow(table: BackupTable, values: BackupRow): BackupRow {
+  const empty = BACKUP_COLUMNS[table].map((column) => [column, null]);
+  return { ...Object.fromEntries(empty), ...values };
+}
+
 function makeTables(foods: [dateKey: string, name: string][]): BackupTables {
   return {
     app_settings: [{ key: "meal_reminders_v1", value: "{}" }],
-    user_profile: [{ id: 1, name: "Uji" }],
-    food_logs: foods.map(([dateKey, name], index) => ({
-      id: index + 1,
-      date_key: dateKey,
-      food_name: name,
-      notes: null,
-    })),
-    water_logs: [{ date_key: "2026-12-01", amount_ml: 500 }],
+    user_profile: [makeRow("user_profile", { id: 1, name: "Uji" })],
+    food_logs: foods.map(([dateKey, name], index) =>
+      makeRow("food_logs", { id: index + 1, date_key: dateKey, food_name: name })
+    ),
+    water_logs: [
+      makeRow("water_logs", { date_key: "2026-12-01", amount_ml: 500 }),
+    ],
     weight_logs: [],
     barcode_products: [],
   };
@@ -43,6 +50,21 @@ test("a backup splits food by month and joins back to the same rows", () => {
     MAIN_PART,
   ]);
   assert.deepEqual(joinBackup(parts), DECEMBER);
+});
+
+test("food from unusual dates shares one part, so the rules accept it", () => {
+  const tables = makeTables([
+    ["2019-05-01", "Soto"],
+    ["2040-01-01", "Sate"],
+    ["2027-01-01", "Bakso"],
+  ]);
+  const parts = splitBackup(tables, "hp-1", 2026);
+  assert.deepEqual(Object.keys(parts).sort(), [
+    "food-2027-01",
+    "food-other",
+    MAIN_PART,
+  ]);
+  assert.equal(joinBackup(parts).food_logs.length, 3);
 });
 
 test("a missing, changed or newer backup is refused", () => {

@@ -52,7 +52,7 @@ export function AccountScreen() {
   const { palette } = useAppTheme();
   const { showToast } = useToast();
   const { profile, loggedDates, refresh } = useSwaboga();
-  const { email, linked, lastBackupAt, run } = useCloudBackup();
+  const { email, linked, lastBackupAt, problem, run } = useCloudBackup();
 
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<Confirmation | null>(null);
@@ -202,8 +202,11 @@ export function AccountScreen() {
           )
         ) : (
           <>
-            <Panel color={palette.band}>
-              <ThemedText variant="section">Cadangan aktif</ThemedText>
+            <Panel color={problem ? undefined : palette.band}>
+              <ThemedText variant="section">
+                {problem ? "Cadangan gagal" : "Cadangan aktif"}
+              </ThemedText>
+              {problem ? <ThemedText>{problem}</ThemedText> : null}
               <ThemedText variant="subhead" style={{ color: palette.text }}>
                 {email}
                 {lastBackupAt

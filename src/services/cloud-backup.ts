@@ -74,6 +74,10 @@ async function writeLink(link: BackupLink | null): Promise<void> {
   await repository.setSetting(LINK_KEY, JSON.stringify(link));
 }
 
+export function isOfflineError(error: unknown): boolean {
+  return error instanceof FirebaseError && error.kind === "network";
+}
+
 async function clearSession(): Promise<void> {
   tokens = null;
   await SecureStore.deleteItemAsync(SESSION_KEY);

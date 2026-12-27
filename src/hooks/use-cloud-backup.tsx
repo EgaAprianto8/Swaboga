@@ -13,10 +13,13 @@ import {
   backUpNow,
   CLOUD_BACKUP_SUPPORTED,
   type CloudBackupState,
+  isOfflineError,
   readCloudBackupState,
 } from "@/services/cloud-backup";
 
 interface CloudBackupContextValue extends CloudBackupState {
+  /** Why the last automatic backup was refused. Being offline does not count. */
+  problem: string | null;
   /** Runs a backup action, then shows its result everywhere. */
   run: <T>(action: () => Promise<T>) => Promise<T>;
 }
@@ -35,9 +38,13 @@ export function CloudBackupProvider({
     lastBackupAt: null,
   });
 
+  const [problem, setProblem] = useState<string | null>(null);
+
   const run = useCallback(async <T,>(action: () => Promise<T>) => {
     try {
-      return await action();
+      const result = await action();
+      setProblem(null);
+      return result;
     } finally {
       // A failed action can also change the state, such as a session that ended.
       setState(await readCloudBackupState());
@@ -51,8 +58,10 @@ export function CloudBackupProvider({
       run(async () => {
         const { linked } = await readCloudBackupState();
         if (linked) await backUpNow();
-      }).catch(() => {
+      }).catch((err) => {
         // Offline: the next opening or closing tries again.
+        if (isOfflineError(err)) return;
+        setProblem(err instanceof Error ? err.message : "Cadangan gagal.");
       });
     };
     backUpIfLinked();
@@ -62,7 +71,7 @@ export function CloudBackupProvider({
     return () => sub.remove();
   }, [run, status]);
 
-  const value = useMemo(() => ({ ...state, run }), [run, state]);
+  const value = useMemo(() => ({ ...state, problem, run }), [problem, run, state]);
   return <CloudBackupContext value={value}>{children}</CloudBackupContext>;
 }
 
