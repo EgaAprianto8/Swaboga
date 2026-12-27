@@ -1,5 +1,11 @@
 # Riwayat versi
 
+## 1.5.0
+
+- Masuk dengan Google untuk mencadangkan catatan secara otomatis dan memulihkannya di HP baru
+- Foto dan API key tidak ikut dicadangkan, dan cadangan bisa dihapus kapan saja di Pengaturan
+- Kabar versi baru lewat notifikasi dan Beranda, bisa dimatikan di Pengaturan
+
 ## 1.4.0
 
 - Dengan API key Roboflow di Pengaturan, makanan di foto langsung ditandai garis tepi saat dihitung, lalu tiap makanan muncul sebagai potongan gambar di daftar
