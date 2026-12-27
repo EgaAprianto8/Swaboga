@@ -1,0 +1,128 @@
+/** Edges of a box as fractions of the photo: left, top, right, bottom. */
+export type PhotoBox = readonly [
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+];
+
+export type Point = readonly [x: number, y: number];
+
+/** A closed line around an object, in pixels of the outlined photo. */
+export type Outline = readonly Point[];
+
+export interface PhotoOutlines {
+  /** The photo that was outlined, which may be smaller than the original. */
+  uri: string;
+  width: number;
+  height: number;
+  /** Each plate or piece of food, as the outlines it consists of. */
+  plates: readonly (readonly Outline[])[];
+  foods: readonly (readonly Outline[])[];
+}
+
+/** Cells along each side of a mask. The long side of the photo fills a full side. */
+export const MASK_SIZE = 256;
+
+const MIN_SHARE_IN_BOX = 0.8;
+/** Boxes from the AI are often a little too tight. */
+const BOX_MARGIN = 0.02;
+
+export const areaOf = ([left, top, right, bottom]: PhotoBox) =>
+  Math.max(0, right - left) * Math.max(0, bottom - top);
+
+export function overlapOf(a: PhotoBox, b: PhotoBox): number {
+  return areaOf([
+    Math.max(a[0], b[0]),
+    Math.max(a[1], b[1]),
+    Math.min(a[2], b[2]),
+    Math.min(a[3], b[3]),
+  ]);
+}
+
+/** The box around outlines, in the same pixels. */
+export function boundsOf(outlines: readonly Outline[]): PhotoBox {
+  let [left, top, right, bottom] = [Infinity, Infinity, 0, 0];
+  for (const [x, y] of outlines.flat()) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return [left, top, right, bottom];
+}
+
+export function toSvgPath(outlines: readonly Outline[]): string {
+  return outlines
+    .map((outline) => `M${outline.map((point) => point.join(" ")).join("L")}Z`)
+    .join("");
+}
+
+/** Marks the cells whose centre lies inside one of the outlines. */
+export function fillOutlines(
+  outlines: readonly Outline[],
+  photo: { width: number; height: number }
+): Uint8Array {
+  const cell = Math.max(photo.width, photo.height) / MASK_SIZE;
+  const mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
+  for (const outline of outlines) {
+    for (let row = 0; row < MASK_SIZE; row += 1) {
+      const y = (row + 0.5) * cell;
+      const crossings: number[] = [];
+      outline.forEach(([x1, y1], index) => {
+        const [x2, y2] = outline[(index + 1) % outline.length];
+        if (y1 <= y !== y2 <= y) {
+          crossings.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+        }
+      });
+      crossings.sort((a, b) => a - b);
+      for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
+        const first = Math.max(0, Math.ceil(crossings[pair] / cell - 0.5));
+        const last = Math.min(
+          MASK_SIZE - 1,
+          Math.floor(crossings[pair + 1] / cell - 0.5)
+        );
+        if (last >= first) {
+          mask.fill(1, row * MASK_SIZE + first, row * MASK_SIZE + last + 1);
+        }
+      }
+    }
+  }
+  return mask;
+}
+
+/**
+ * Gives every outlined piece to the food whose box contains it. Where boxes
+ * lie on top of each other, the smallest one wins, so chicken on rice stays
+ * chicken. Outlines around several foods at once belong to none of them. A
+ * single food gets every piece, because its box often holds only one of them.
+ */
+export function assignOutlines(
+  boxes: readonly (PhotoBox | undefined)[],
+  { width, height, foods }: Pick<PhotoOutlines, "width" | "height" | "foods">
+): Outline[][] {
+  if (boxes.length === 1) return [foods.flat()];
+  const assigned: Outline[][] = boxes.map(() => []);
+  for (const food of foods) {
+    const points = food.flat();
+    let owner = -1;
+    let smallest = Infinity;
+    boxes.forEach((box, index) => {
+      if (!box || areaOf(box) >= smallest) return;
+      const [left, top, right, bottom] = box;
+      const inside = points.filter(
+        ([x, y]) =>
+          x >= (left - BOX_MARGIN) * width &&
+          x <= (right + BOX_MARGIN) * width &&
+          y >= (top - BOX_MARGIN) * height &&
+          y <= (bottom + BOX_MARGIN) * height
+      ).length;
+      if (inside >= MIN_SHARE_IN_BOX * points.length) {
+        owner = index;
+        smallest = areaOf(box);
+      }
+    });
+    if (owner >= 0) assigned[owner].push(...food);
+  }
+  return assigned;
+}

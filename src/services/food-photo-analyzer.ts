@@ -8,24 +8,22 @@ import {
   validateFoodTextInput,
   wrapUntrustedInputTag,
 } from "../utils/ai-guard";
+import { isFoodFormId } from "../data/food-forms";
 import { isFoodGroupId } from "../data/food-library";
 import { MEAL_OPTIONS } from "../utils/nutrition";
 import { guardAnalyzedItem } from "../utils/nutrition-guard";
 import type { MealType } from "../types/nutrition";
+import type { Outline, PhotoBox, PhotoOutlines } from "../utils/photo-outlines";
+import { type CameraPose, readBox } from "../utils/portion-geometry";
 import {
-  type CameraPose,
-  type PhotoBox,
-  readBox,
-  type SegmentPhoto,
-} from "../utils/portion-geometry";
-import {
-  applyMeasuredWeights,
+  applyOutlines,
   checkEstimatedFoods,
   type EstimatedFood,
   NUTRITION_INSTRUCTION,
   NUTRITION_SCHEMA,
   PHOTO_ALTERNATIVES_SCHEMA,
   PHOTO_BOX_SCHEMA,
+  PHOTO_FORM_SCHEMA,
   PHOTO_GROUP_SCHEMA,
   PHOTO_INSTRUCTION,
   readOtherName,
@@ -54,6 +52,8 @@ export interface AnalyzedFoodItem {
   check?: "portion" | "nutrition";
   /** The same portion as another food the photo could show. */
   alternatives?: AnalyzedFoodItem[];
+  /** Where the food is in the outlined photo. */
+  outlines?: readonly Outline[];
 }
 
 export interface FoodPhotoAnalysisResult {
@@ -66,6 +66,8 @@ export interface FoodPhotoAnalysisResult {
   /** Foods the local data could not match, so they are missing from the total. */
   unmatchedFoods?: string[];
   modelUsed?: string;
+  /** Height of the phone above the table in cm, when the photo shows it. */
+  cameraHeight?: number;
 }
 
 export interface AnalyzeFoodPhotoParams {
@@ -74,8 +76,8 @@ export interface AnalyzeFoodPhotoParams {
   mimeType?: string;
   userContext?: string;
   mealType?: MealType;
-  /** Outlines foods in the photo, so their weight can be measured. */
-  segmentPhoto?: SegmentPhoto;
+  /** Outlines of the foods in the photo, so their weight can be measured. */
+  outlines?: Promise<PhotoOutlines | undefined>;
   camera?: CameraPose;
 }
 
@@ -161,6 +163,7 @@ const PHOTO_ANALYSIS_SCHEMA = {
           alternatives: PHOTO_ALTERNATIVES_SCHEMA,
           box_2d: PHOTO_BOX_SCHEMA,
           inBowl: { type: "boolean" },
+          form: PHOTO_FORM_SCHEMA,
         },
         required: [
           ...FOOD_ITEM_SCHEMA.required,
@@ -168,6 +171,7 @@ const PHOTO_ANALYSIS_SCHEMA = {
           "alternatives",
           "box_2d",
           "inBowl",
+          "form",
         ],
       },
     },
@@ -351,6 +355,7 @@ function parseEstimate(rawText: string): FoodEstimate {
         carbsG: round1(clampRange(item.carbsG, 0, 800, 0)),
         fatG: round1(clampRange(item.fatG, 0, 500, 0)),
         group: isFoodGroupId(item.group) ? item.group : undefined,
+        form: isFoodFormId(item.form) ? item.form : undefined,
         otherName: readOtherName(name, item.alternatives),
         box: readBox(item.box_2d),
         inBowl: item.inBowl === true,
@@ -378,6 +383,7 @@ export function parseFoodAnalysisOutput(rawText: string): FoodPhotoAnalysisResul
     items: items.map(
       ({
         group: _group,
+        form: _form,
         otherName: _otherName,
         box: _box,
         inBowl: _inBowl,
@@ -549,7 +555,7 @@ export async function analyzeFoodPhoto({
   mimeType = "image/jpeg",
   userContext,
   mealType,
-  segmentPhoto,
+  outlines,
   camera,
 }: AnalyzeFoodPhotoParams): Promise<FoodPhotoAnalysisResult> {
   const cleanBase64 = stripBase64DataPrefix(base64Image);
@@ -599,20 +605,17 @@ export async function analyzeFoodPhoto({
     ],
   });
   const { plates, ...estimate } = parseEstimate(rawText);
-  let foods = estimate.items;
+  const photo = await outlines;
+  const measured = photo && applyOutlines(estimate.items, plates, photo, camera);
   // An amount typed by the user is better than a measurement.
-  if (segmentPhoto && !/\d/.test(safeContext)) {
-    try {
-      foods = await applyMeasuredWeights(
-        foods,
-        plates,
-        segmentPhoto,
-        camera
-      );
-    } catch {
-      // The weights the AI gave are still usable without the measurement.
-    }
-  }
+  const keepsWeights = /\d/.test(safeContext);
+  const foods = measured
+    ? measured.foods.map((food, index) =>
+        keepsWeights
+          ? { ...estimate.items[index], outlines: food.outlines }
+          : food
+      )
+    : estimate.items;
   const items = await checkEstimatedFoods(foods, async (prompt) => {
     const answer = await requestStructuredAnswer({
       apiKey,
@@ -623,7 +626,12 @@ export async function analyzeFoodPhoto({
     });
     return answer.rawText;
   });
-  return { ...estimate, items, modelUsed };
+  return {
+    ...estimate,
+    items,
+    modelUsed,
+    cameraHeight: measured?.cameraHeight,
+  };
 }
 
 export async function analyzeFoodText({

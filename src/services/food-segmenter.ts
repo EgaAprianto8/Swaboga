@@ -1,21 +1,27 @@
 import {
-  MASK_SIZE,
-  type PhotoBox,
-  type PhotoMasks,
-} from "../utils/portion-geometry";
+  areaOf,
+  boundsOf,
+  type Outline,
+  type PhotoOutlines,
+  type Point,
+} from "../utils/photo-outlines";
 
 export interface SegmenterPhoto {
+  uri: string;
   base64: string;
   width: number;
   height: number;
 }
 
-type Point = readonly [x: number, y: number];
-
 /** Roboflow refused the request, which the user has to solve in their account. */
 export class SegmenterAccountError extends Error {}
 
-const SEGMENT_URL = "https://serverless.roboflow.com/sam3/visual_segment";
+const SEGMENT_URL = "https://serverless.roboflow.com/sam3/concept_segment";
+const PLATE = "plate";
+const FOODS = ["food", "drink"];
+const MIN_CONFIDENCE = 0.4;
+/** Outlines this small next to the main one are specks, not food. */
+const MIN_OUTLINE_SHARE = 0.01;
 const TIMEOUT_MS = 20_000;
 const ACCOUNT_ERRORS: Record<number, string> = {
   401: "API key Roboflow ditolak. Periksa di Pengaturan.",
@@ -23,13 +29,13 @@ const ACCOUNT_ERRORS: Record<number, string> = {
   403: "API key Roboflow ditolak. Periksa di Pengaturan.",
 };
 
-/** The outlines of the best match, in pixels of the photo that was sent. */
-export function readOutlines(answer: unknown): Point[][] {
-  const { predictions } = (answer ?? {}) as { predictions?: unknown };
-  const best = (Array.isArray(predictions) ? predictions : [])
-    .filter((entry) => Array.isArray(entry?.masks))
-    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))[0];
-  return ((best?.masks ?? []) as unknown[]).flatMap((outline) => {
+const toRecords = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value)
+    ? value.filter((entry) => entry !== null && typeof entry === "object")
+    : [];
+
+function readOutlines(masks: unknown): Outline[] {
+  const outlines = (Array.isArray(masks) ? masks : []).flatMap((outline) => {
     const points = (Array.isArray(outline) ? outline : []).filter(
       (point): point is Point =>
         Array.isArray(point) &&
@@ -38,46 +44,32 @@ export function readOutlines(answer: unknown): Point[][] {
     );
     return points.length >= 3 ? [points] : [];
   });
+  const sizes = outlines.map((outline) => areaOf(boundsOf([outline])));
+  const smallest = MIN_OUTLINE_SHARE * Math.max(...sizes);
+  return outlines.filter((_, index) => sizes[index] > smallest);
 }
 
-/** Marks the cells whose centre lies inside one of the outlines. */
-export function fillOutlines(
-  outlines: readonly (readonly Point[])[],
-  photo: { width: number; height: number }
-): Uint8Array {
-  const cell = Math.max(photo.width, photo.height) / MASK_SIZE;
-  const mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
-  for (const outline of outlines) {
-    for (let row = 0; row < MASK_SIZE; row += 1) {
-      const y = (row + 0.5) * cell;
-      const crossings: number[] = [];
-      outline.forEach(([x1, y1], index) => {
-        const [x2, y2] = outline[(index + 1) % outline.length];
-        if (y1 <= y !== y2 <= y) {
-          crossings.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
-        }
-      });
-      crossings.sort((a, b) => a - b);
-      for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
-        const first = Math.max(0, Math.ceil(crossings[pair] / cell - 0.5));
-        const last = Math.min(
-          MASK_SIZE - 1,
-          Math.floor(crossings[pair + 1] / cell - 0.5)
-        );
-        if (last >= first) {
-          mask.fill(1, row * MASK_SIZE + first, row * MASK_SIZE + last + 1);
-        }
-      }
-    }
-  }
-  return mask;
+/** The outlines of every object found for each of the words. */
+export function readObjects(
+  answer: unknown,
+  words: readonly string[]
+): Outline[][] {
+  const { prompt_results } = (answer ?? {}) as { prompt_results?: unknown };
+  return toRecords(prompt_results)
+    .filter(({ echo }) =>
+      words.includes((echo as { text?: string } | null)?.text ?? "")
+    )
+    .flatMap(({ predictions }) => toRecords(predictions))
+    .filter(({ confidence }) => Number(confidence) >= MIN_CONFIDENCE)
+    .map(({ masks }) => readOutlines(masks))
+    .filter((outlines) => outlines.length > 0);
 }
 
-async function requestMask(
+/** Outlines plates and foods with SAM 3 on Roboflow, in one request. */
+export async function outlinePhoto(
   apiKey: string,
-  { base64, width, height }: SegmenterPhoto,
-  [left, top, right, bottom]: PhotoBox
-): Promise<Uint8Array> {
+  { uri, base64, width, height }: SegmenterPhoto
+): Promise<PhotoOutlines> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -89,21 +81,8 @@ async function requestMask(
       },
       body: JSON.stringify({
         image: { type: "base64", value: base64 },
-        // Roboflow reads x and y as the centre of the box.
-        prompts: {
-          prompts: [
-            {
-              box: {
-                x: ((left + right) / 2) * width,
-                y: ((top + bottom) / 2) * height,
-                width: (right - left) * width,
-                height: (bottom - top) * height,
-              },
-            },
-          ],
-        },
-        multimask_output: false,
-        format: "json",
+        prompts: [PLATE, ...FOODS].map((text) => ({ type: "text", text })),
+        format: "polygon",
       }),
       signal: controller.signal,
     });
@@ -113,20 +92,15 @@ async function requestMask(
         ? new SegmenterAccountError(reason)
         : new Error(`Roboflow answered ${response.status}`);
     }
-    return fillOutlines(readOutlines(await response.json()), { width, height });
+    const answer: unknown = await response.json();
+    return {
+      uri,
+      width,
+      height,
+      plates: readObjects(answer, [PLATE]),
+      foods: readObjects(answer, FOODS),
+    };
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** Outlines each box in the photo with SAM 3 on Roboflow. One request per box. */
-export async function segmentPhoto(
-  apiKey: string,
-  photo: SegmenterPhoto,
-  boxes: readonly PhotoBox[]
-): Promise<PhotoMasks> {
-  const masks = await Promise.all(
-    boxes.map((box) => requestMask(apiKey, photo, box))
-  );
-  return { width: photo.width, height: photo.height, masks };
 }

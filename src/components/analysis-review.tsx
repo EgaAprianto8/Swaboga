@@ -9,6 +9,7 @@ import {
   Segmented,
   TextLink,
 } from "@/components/controls";
+import { FoodCutout } from "@/components/food-outlines";
 import { Icon } from "@/components/icon";
 import { MealSlotSelector } from "@/components/meal-slot-selector";
 import { StickyFooter } from "@/components/sticky-footer";
@@ -34,16 +35,20 @@ import {
 } from "@/utils/analyzed-portion";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
+import type { PhotoOutlines } from "@/utils/photo-outlines";
 
 /** Lets the user correct portions and foods before they are saved. */
 export function AnalysisReviewList({
   review,
+  photo,
   apiKey,
   mealType,
   onChangeMealType,
   headerRight,
 }: {
   review: AnalysisReview;
+  /** The photo in which the foods are outlined. */
+  photo?: PhotoOutlines;
   apiKey: string | null;
   mealType: MealType;
   onChangeMealType: (next: MealType) => void;
@@ -91,6 +96,7 @@ export function AnalysisReviewList({
           <ReviewItem
             key={entry.key}
             entry={entry}
+            photo={photo}
             plateFactor={plateFactor}
             apiKey={apiKey}
             open={openKey === entry.key}
@@ -131,6 +137,7 @@ export function AnalysisReviewList({
 
 function ReviewItem({
   entry,
+  photo,
   plateFactor,
   apiKey,
   open,
@@ -138,6 +145,7 @@ function ReviewItem({
   review,
 }: {
   entry: ReviewEntry;
+  photo?: PhotoOutlines;
   plateFactor: number;
   apiKey: string | null;
   open: boolean;
@@ -160,6 +168,11 @@ function ReviewItem({
   return (
     <View style={[styles.item, { borderBottomColor: palette.separator }]}>
       <View style={styles.itemRow}>
+        {photo && base.outlines?.length ? (
+          <View style={styles.cutout}>
+            <FoodCutout photo={photo} outlines={base.outlines} size={52} />
+          </View>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
@@ -176,7 +189,7 @@ function ReviewItem({
             {item.name}
           </ThemedText>
           <View style={styles.itemInfo}>
-            <ThemedText variant="caption">
+            <ThemedText variant="caption" style={styles.itemFigures}>
               {formatNumber(item.calories)} kkal
               {item.estimatedGrams > 0
                 ? `, ${formatNumber(item.estimatedGrams)} g`
@@ -556,6 +569,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
+  cutout: {
+    marginRight: 8,
+  },
   itemName: {
     flex: 1,
     minWidth: 0,
@@ -567,6 +583,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+  },
+  itemFigures: {
+    flexShrink: 1,
   },
   portion: {
     width: 82,

@@ -16,6 +16,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,6 +36,7 @@ import {
   type FoodScanMode,
 } from "@/components/camera-stage";
 import { ErrorNote, IconButton, TextLink } from "@/components/controls";
+import { FoodSpotlight } from "@/components/food-outlines";
 import { HeadStatusBar } from "@/components/head-status-bar";
 import { Icon } from "@/components/icon";
 import { Field } from "@/components/themed-input";
@@ -45,15 +47,13 @@ import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
 import { getStoredApiKey } from "@/services/api-key-storage";
+import { getCameraHeight, rememberCameraHeight } from "@/services/camera-height";
 import { getFocalRatio } from "@/services/camera-lens";
 import {
   analyzeFoodPhoto,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
-import {
-  SegmenterAccountError,
-  segmentPhoto,
-} from "@/services/food-segmenter";
+import { outlinePhoto, SegmenterAccountError } from "@/services/food-segmenter";
 import { resizeForSegmenter } from "@/services/photo-resize";
 import { CAMERA, radius } from "@/theme";
 import type { MealType } from "@/types/nutrition";
@@ -63,7 +63,8 @@ import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { parseMealParamOrDefault } from "@/utils/my-foods";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatNumber } from "@/utils/number";
-import type { CameraPose, PhotoBox } from "@/utils/portion-geometry";
+import type { PhotoOutlines } from "@/utils/photo-outlines";
+import type { CameraPose } from "@/utils/portion-geometry";
 
 import { BarcodeModeView } from "./barcode-mode-view";
 
@@ -75,6 +76,7 @@ interface SelectedImageState {
 }
 
 const MAX_PHOTO_CHIPS = 4;
+const PHOTO_HEIGHT = 320;
 
 /** Camera for food photos and barcodes, and the check of what a photo contains. */
 export function FoodScannerScreen({
@@ -84,6 +86,7 @@ export function FoodScannerScreen({
 } = {}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
   const params = useLocalSearchParams<{
     meal?: string;
     mode?: string;
@@ -120,6 +123,7 @@ export function FoodScannerScreen({
   const [selectedImage, setSelectedImage] = useState<SelectedImageState | null>(
     null
   );
+  const [outlines, setOutlines] = useState<PhotoOutlines>();
   const getTilt = useCameraTilt(scanMode === "photo" && !selectedImage);
   const [capturing, setCapturing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -179,23 +183,24 @@ export function FoodScannerScreen({
     return () => sub.remove();
   }, [openedFromWidget]);
 
-  const outlineFoods = async (
-    key: string,
-    uri: string,
-    boxes: readonly PhotoBox[]
-  ) => {
+  const outlineFoods = async (key: string, uri: string) => {
     try {
-      return await segmentPhoto(key, await resizeForSegmenter(uri), boxes);
+      const found = await outlinePhoto(key, await resizeForSegmenter(uri));
+      if (found.foods.length === 0) return undefined;
+      setOutlines(found);
+      return found;
     } catch (err) {
+      // The weights the AI gives are still usable without outlines.
       if (err instanceof SegmenterAccountError) showToast(err.message, "error");
-      throw err;
+      return undefined;
     }
   };
 
   const runAnalysis = async (
     image: SelectedImageState,
     hint: string,
-    key: string
+    key: string,
+    outlined?: PhotoOutlines
   ) => {
     if (analyzing || saving) return;
     setAnalyzing(true);
@@ -208,9 +213,11 @@ export function FoodScannerScreen({
         mimeType: image.mimeType,
         userContext: hint,
         mealType,
-        segmentPhoto: segmenterKey
-          ? (boxes) => outlineFoods(segmenterKey, image.uri, boxes)
-          : undefined,
+        outlines: outlined
+          ? Promise.resolve(outlined)
+          : segmenterKey
+            ? outlineFoods(segmenterKey, image.uri)
+            : undefined,
         camera: image.camera,
       });
       if (!result.isFood || result.items.length === 0) {
@@ -219,6 +226,7 @@ export function FoodScannerScreen({
         );
       } else {
         review.load(result, "scan");
+        if (result.cameraHeight) void rememberCameraHeight(result.cameraHeight);
         triggerSuccessHaptic();
       }
     } catch (err) {
@@ -264,6 +272,7 @@ export function FoodScannerScreen({
       mimeType: asset.mimeType || "image/jpeg",
     };
     setSelectedImage(img);
+    setOutlines(undefined);
     if (apiKey) await runAnalysis(img, contextHint, apiKey);
   };
 
@@ -290,7 +299,7 @@ export function FoodScannerScreen({
           mimeType: photo.format === "png" ? "image/png" : "image/jpeg",
           camera:
             focalRatio !== undefined && tilt !== undefined
-              ? { focalRatio, tilt }
+              ? { focalRatio, tilt, height: await getCameraHeight() }
               : undefined,
         };
         setSelectedImage(img);
@@ -308,6 +317,7 @@ export function FoodScannerScreen({
 
   const handleRetake = () => {
     setSelectedImage(null);
+    setOutlines(undefined);
     review.clear();
     setErrorText(null);
   };
@@ -444,6 +454,19 @@ export function FoodScannerScreen({
             style={StyleSheet.absoluteFill}
             contentFit="cover"
           />
+          {outlines ? (
+            <FoodSpotlight
+              photo={outlines}
+              labels={review.entries.map(({ key, food }) => ({
+                key,
+                name: food.base.name,
+                outlines: food.base.outlines ?? [],
+              }))}
+              width={screenWidth}
+              height={PHOTO_HEIGHT}
+              busy={analyzing}
+            />
+          ) : null}
           <IconButton
             icon="back"
             label="Kembali ke kamera"
@@ -453,28 +476,32 @@ export function FoodScannerScreen({
             onPress={handleRetake}
             style={{ marginTop: insets.top + 12 }}
           />
-          <View style={styles.chips}>
-            {review.items.slice(0, MAX_PHOTO_CHIPS).map((item, index) => (
-              <ThemedText
-                key={review.entries[index].key}
-                variant="caption"
-                numberOfLines={1}
-                style={styles.chip}
-              >
-                {item.name} {formatNumber(item.calories)}
-              </ThemedText>
-            ))}
-            {hiddenChips > 0 ? (
-              <ThemedText variant="caption" style={styles.chip}>
-                +{hiddenChips}
-              </ThemedText>
-            ) : null}
-          </View>
+          {outlines ? null : (
+            <View style={styles.chips}>
+              {review.items.slice(0, MAX_PHOTO_CHIPS).map((item, index) => (
+                <ThemedText
+                  key={review.entries[index].key}
+                  variant="caption"
+                  numberOfLines={1}
+                  style={styles.chip}
+                >
+                  {item.name} {formatNumber(item.calories)}
+                </ThemedText>
+              ))}
+              {hiddenChips > 0 ? (
+                <ThemedText variant="caption" style={styles.chip}>
+                  +{hiddenChips}
+                </ThemedText>
+              ) : null}
+            </View>
+          )}
         </View>
 
         <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
           {analyzing ? (
-            <AnalyzingNote title="Mengenali makanan" />
+            <AnalyzingNote
+              title={outlines ? "Menghitung porsi dan gizi" : "Mengenali makanan"}
+            />
           ) : !apiKey ? (
             <ApiKeyCard
               onSaved={(key) => {
@@ -487,6 +514,7 @@ export function FoodScannerScreen({
               {review.analysis ? (
                 <AnalysisReviewList
                   review={review}
+                  photo={outlines}
                   apiKey={apiKey}
                   mealType={mealType}
                   onChangeMealType={setMealType}
@@ -508,7 +536,12 @@ export function FoodScannerScreen({
                   size="sm"
                   disabled={saving}
                   onPress={() =>
-                    void runAnalysis(selectedImage, contextHint, apiKey)
+                    void runAnalysis(
+                      selectedImage,
+                      contextHint,
+                      apiKey,
+                      outlines
+                    )
                   }
                 />
               </View>
@@ -573,7 +606,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   photo: {
-    height: 320,
+    height: PHOTO_HEIGHT,
     paddingHorizontal: 16,
     paddingBottom: 30,
     justifyContent: "space-between",

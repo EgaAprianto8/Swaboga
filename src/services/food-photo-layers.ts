@@ -1,4 +1,9 @@
 import {
+  FOOD_FORM_IDS,
+  FOOD_FORMS_TEXT,
+  type FoodFormId,
+} from "../data/food-forms";
+import {
   findGroupIssue,
   FOOD_GROUP_IDS,
   FOOD_LIBRARY_TEXT,
@@ -14,10 +19,13 @@ import {
   toPer100g,
 } from "../utils/nutrition-guard";
 import {
+  assignOutlines,
+  type PhotoBox,
+  type PhotoOutlines,
+} from "../utils/photo-outlines";
+import {
   type CameraPose,
   measureFoods,
-  type PhotoBox,
-  type SegmentPhoto,
   weightFactor,
 } from "../utils/portion-geometry";
 import type { AnalyzedFoodItem } from "./food-photo-analyzer";
@@ -46,16 +54,22 @@ const LIBRARY_INSTRUCTION = [
 /** The app measures the foods inside these boxes itself, see measureFoods. */
 const LOCATION_INSTRUCTION = [
   "LETAK DI FOTO. Setelah berat dan gizi selesai dihitung, tandai letaknya untuk diukur aplikasi:",
-  "1. box_2d setiap item adalah [ymin, xmin, ymax, xmax] dari 0 sampai 1000, pas mengelilingi item itu saja tanpa piring dan tanpa lauk lain.",
+  "1. box_2d setiap item adalah [ymin, xmin, ymax, xmax] dari 0 sampai 1000, pas mengelilingi semua potong item itu, juga yang terpisah, tanpa piring dan tanpa lauk lain.",
   "2. inBowl bernilai true jika item berada di mangkuk, gelas, atau wadah yang dalam.",
   "3. plates berisi box_2d piring makan datar yang seluruh tepinya terlihat. Jangan masukkan mangkuk, piring kecil, atau nampan. Kosongkan jika tidak ada.",
 ].join("\n");
+
+/** One outline cannot separate foods that are stirred together. */
+const MIXED_INSTRUCTION =
+  "MAKANAN TERCAMPUR. Makanan yang bahannya sudah tercampur atau diaduk, seperti bubur ayam, nasi goreng, gado-gado, atau soto, ditulis sebagai satu item dengan berat dan gizi campurannya. Bahan yang masih terpisah di piring ditulis sendiri-sendiri.";
 
 /** What the AI does, how it uses the library, and the library itself. */
 export const PHOTO_INSTRUCTION = [
   ESTIMATE_INSTRUCTION,
   LIBRARY_INSTRUCTION,
   LOCATION_INSTRUCTION,
+  MIXED_INSTRUCTION,
+  FOOD_FORMS_TEXT,
   FOOD_LIBRARY_TEXT,
 ].join("\n\n");
 
@@ -63,6 +77,12 @@ export const PHOTO_GROUP_SCHEMA = {
   type: "string",
   enum: FOOD_GROUP_IDS,
   description: "Kelompok makanan pada pustaka.",
+} as const;
+
+export const PHOTO_FORM_SCHEMA = {
+  type: "string",
+  enum: FOOD_FORM_IDS,
+  description: "Bentuk makanan untuk menghitung berat dari luasnya.",
 } as const;
 
 export const PHOTO_ALTERNATIVES_SCHEMA = {
@@ -118,6 +138,7 @@ export const NUTRITION_INSTRUCTION = [
 /** A food as estimated from the photo, before its figures are checked. */
 export type EstimatedFood = AnalyzedFoodItem & {
   group?: FoodGroupId;
+  form?: FoodFormId;
   otherName?: string;
   box?: PhotoBox;
   inBowl?: boolean;
@@ -218,30 +239,50 @@ const MIN_WEIGHT_CHANGE = 0.1;
 /** The AI and the measurement disagree this much when one of them is wrong. */
 const MAX_DISAGREEMENT = 2.5;
 
-/** Corrects the weights with the area each food covers in the photo. */
-export async function applyMeasuredWeights(
+export interface MeasuredFoods {
+  foods: EstimatedFood[];
+  cameraHeight?: number;
+}
+
+/** Links each food to its outlines and corrects its weight with their area. */
+export function applyOutlines(
   foods: readonly EstimatedFood[],
   plates: readonly PhotoBox[],
-  segment: SegmentPhoto,
+  photo: PhotoOutlines,
   camera?: CameraPose
-): Promise<EstimatedFood[]> {
-  const weights = await measureFoods(foods, plates, segment, camera);
-  return foods.map((food, index) => {
-    const measured = weights[index];
-    if (!measured) return food;
-    const factor = weightFactor(food.estimatedGrams, measured);
-    if (Math.abs(factor - 1) < MIN_WEIGHT_CHANGE) return food;
-    const estimatedGrams = Math.round((food.estimatedGrams * factor) / 5) * 5;
-    const ratio = measured.grams / food.estimatedGrams;
-    return {
-      ...food,
-      ...applyNutrition(
-        { ...food, portionLabel: `${estimatedGrams} g`, estimatedGrams },
-        toPer100g(food)
-      ),
-      ...(Math.max(ratio, 1 / ratio) > MAX_DISAGREEMENT && { check: "portion" }),
-    };
-  });
+): MeasuredFoods {
+  const outlines = assignOutlines(
+    foods.map(({ box }) => box),
+    photo
+  );
+  const { weights, cameraHeight } = measureFoods(
+    foods.map((food, index) => ({ ...food, outlines: outlines[index] })),
+    plates,
+    photo,
+    camera
+  );
+  return {
+    cameraHeight,
+    foods: foods.map((estimate, index) => {
+      const food = { ...estimate, outlines: outlines[index] };
+      const measured = weights[index];
+      if (!measured) return food;
+      const factor = weightFactor(food.estimatedGrams, measured);
+      if (Math.abs(factor - 1) < MIN_WEIGHT_CHANGE) return food;
+      const estimatedGrams = Math.round((food.estimatedGrams * factor) / 5) * 5;
+      const ratio = measured.grams / food.estimatedGrams;
+      return {
+        ...food,
+        ...applyNutrition(
+          { ...food, portionLabel: `${estimatedGrams} g`, estimatedGrams },
+          toPer100g(food)
+        ),
+        ...(Math.max(ratio, 1 / ratio) > MAX_DISAGREEMENT && {
+          check: "portion",
+        }),
+      };
+    }),
+  };
 }
 
 /**
@@ -279,7 +320,14 @@ export async function checkEstimatedFoods(
   }
 
   return foods.map((estimate) => {
-    const { group, otherName, box: _box, inBowl: _inBowl, ...food } = estimate;
+    const {
+      group,
+      otherName,
+      form: _form,
+      box: _box,
+      inBowl: _inBowl,
+      ...food
+    } = estimate;
     let item: AnalyzedFoodItem = food;
     if (findFoodIssue(estimate)) {
       const answer = answers.get(keyOf(food.name));

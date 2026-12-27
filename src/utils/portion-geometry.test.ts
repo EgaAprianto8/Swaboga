@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { Outline, PhotoBox } from "./photo-outlines";
 import {
   type CameraPose,
-  canMeasure,
-  MASK_SIZE,
+  learnCameraHeight,
   measureFoods,
-  type PhotoBox,
   readBox,
   weightFactor,
 } from "./portion-geometry";
 
 const FOCAL_RATIO = 0.72;
-const PHOTO = { width: 3000, height: 4000 };
-const WIDTH = (MASK_SIZE * PHOTO.width) / PHOTO.height;
+const PHOTO = { uri: "photo.jpg", width: 3000, height: 4000 };
+const RICE_GRAMS_PER_CM2 = 1.25;
 const degrees = (value: number) => (value * Math.PI) / 180;
 
 interface Disc {
@@ -22,154 +21,160 @@ interface Disc {
   at?: readonly [x: number, y: number];
 }
 
-/** The mask of a flat disc on a table, found by tracing a ray through each cell. */
+interface View {
+  tilt: number;
+  /** From the camera to the middle of the photo, in cm. */
+  distance: number;
+}
+
+/** The outline of a flat disc on a table, seen by a camera that looks at its origin. */
 function photographDisc(
   { radius, at = [0, 0] }: Disc,
-  { tilt, distance }: { tilt: number; distance: number }
-): { mask: Uint8Array; box: PhotoBox } {
-  const focal = FOCAL_RATIO * MASK_SIZE;
-  const mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
-  let [left, top, right, bottom] = [WIDTH, MASK_SIZE, 0, 0];
-  for (let row = 0; row < MASK_SIZE; row += 1) {
-    for (let column = 0; column < WIDTH; column += 1) {
-      const right2 = (column + 0.5 - WIDTH / 2) / focal;
-      const down = (row + 0.5 - MASK_SIZE / 2) / focal;
-      // The camera sits above and in front of the table and looks at its origin.
-      const depth =
-        (distance * Math.cos(tilt)) / (Math.cos(tilt) + down * Math.sin(tilt));
-      const x = depth * right2;
-      const y =
-        depth * (Math.sin(tilt) - down * Math.cos(tilt)) -
-        distance * Math.sin(tilt);
-      if (Math.hypot(x - at[0], y - at[1]) > radius) continue;
-      mask[row * MASK_SIZE + column] = 1;
-      left = Math.min(left, column);
-      right = Math.max(right, column + 1);
-      top = Math.min(top, row);
-      bottom = Math.max(bottom, row + 1);
-    }
-  }
+  { tilt, distance }: View
+): { outline: Outline; box: PhotoBox } {
+  const focal = FOCAL_RATIO * PHOTO.height;
+  const outline = Array.from({ length: 180 }, (_, step) => {
+    const angle = (step / 180) * 2 * Math.PI;
+    const x = at[0] + radius * Math.cos(angle);
+    const y = at[1] + radius * Math.sin(angle);
+    const depth = distance + y * Math.sin(tilt);
+    return [
+      PHOTO.width / 2 + (focal * x) / depth,
+      PHOTO.height / 2 - (focal * y * Math.cos(tilt)) / depth,
+    ] as const;
+  });
+  const xs = outline.map(([x]) => x / PHOTO.width);
+  const ys = outline.map(([, y]) => y / PHOTO.height);
   return {
-    mask,
-    box: [left / WIDTH, top / MASK_SIZE, right / WIDTH, bottom / MASK_SIZE],
+    outline,
+    box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
   };
 }
 
-async function weighRice(
+const poseOf = ({ tilt }: View, height = 35): CameraPose => ({
+  focalRatio: FOCAL_RATIO,
+  tilt,
+  height,
+});
+
+function weighRice(
   rice: Disc,
-  view: { tilt: number; distance: number },
+  view: View,
   { plate, camera }: { plate?: Disc; camera?: CameraPose }
 ) {
   const food = photographDisc(rice, view);
   const plates = plate ? [photographDisc(plate, view)] : [];
-  const [weight] = await measureFoods(
-    [{ name: "Nasi putih", group: "pokok", box: food.box, inBowl: false }],
+  const { weights, cameraHeight } = measureFoods(
+    [{ form: "nasi", box: food.box, outlines: [food.outline] }],
     plates.map(({ box }) => box),
-    async () => ({ ...PHOTO, masks: [...plates.map((p) => p.mask), food.mask] }),
+    { ...PHOTO, plates: plates.map(({ outline }) => [outline]), foods: [] },
     camera
   );
-  assert.ok(weight);
-  return weight;
+  assert.ok(weights[0]);
+  return { ...weights[0], cameraHeight };
 }
 
-const riceGrams = (radius: number) => 0.096 * (Math.PI * radius ** 2) ** 1.5;
-const assertNear = (actual: number, expected: number, share: number) =>
+const riceGrams = (radius: number) =>
+  RICE_GRAMS_PER_CM2 * Math.PI * radius ** 2;
+const assertNear = (actual: number | undefined, expected: number, share: number) =>
   assert.ok(
-    Math.abs(actual / expected - 1) < share,
+    actual !== undefined && Math.abs(actual / expected - 1) < share,
     `${actual} is not within ${share * 100}% of ${expected}`
   );
 
-test("a plate gives the same weight from any angle and distance", async () => {
+test("a plate gives the same weight from any angle and distance", () => {
   for (const tilt of [0, 30, 50]) {
     for (const distance of [35, 55]) {
-      const weight = await weighRice(
-        { radius: 6 },
-        { tilt: degrees(tilt), distance },
-        {
-          plate: { radius: 11.5 },
-          camera: { focalRatio: FOCAL_RATIO, tilt: degrees(tilt) },
-        }
-      );
-      assertNear(weight.grams, riceGrams(6), 0.08);
+      const view = { tilt: degrees(tilt), distance };
+      const weight = weighRice({ radius: 6 }, view, {
+        plate: { radius: 11.5 },
+        camera: poseOf(view),
+      });
+      assertNear(weight.grams, riceGrams(6), 0.06);
     }
   }
 });
 
-test("food on the near and far side of the plate weighs the same", async () => {
+test("food on the near and far side of the plate weighs the same", () => {
   const view = { tilt: degrees(45), distance: 40 };
-  const scale = {
-    plate: { radius: 11.5 },
-    camera: { focalRatio: FOCAL_RATIO, tilt: view.tilt },
-  };
-  const near = await weighRice({ radius: 4, at: [0, -6] }, view, scale);
-  const far = await weighRice({ radius: 4, at: [0, 6] }, view, scale);
+  const scale = { plate: { radius: 11.5 }, camera: poseOf(view) };
+  const near = weighRice({ radius: 4, at: [0, -6] }, view, scale);
+  const far = weighRice({ radius: 4, at: [0, 6] }, view, scale);
   assertNear(near.grams, far.grams, 0.08);
 });
 
-test("a cropped photo is measured without its focal length", async () => {
-  const weight = await weighRice(
+test("a cropped photo is measured without its focal length", () => {
+  const weight = weighRice(
     { radius: 6 },
     { tilt: degrees(40), distance: 55 },
     { plate: { radius: 11.5 } }
   );
-  assertNear(weight.grams, riceGrams(6), 0.12);
+  assertNear(weight.grams, riceGrams(6), 0.1);
+  assert.equal(weight.cameraHeight, undefined);
 });
 
-test("a larger area weighs more", async () => {
-  const view = { tilt: degrees(30), distance: 40 };
-  const plate = { radius: 11.5 };
-  const small = await weighRice({ radius: 5 }, view, { plate });
-  const large = await weighRice({ radius: 8 }, view, { plate });
-  assertNear(large.grams / small.grams, (8 / 5) ** 3, 0.05);
-});
-
-test("without a plate, focal length, tilt and distance give the scale", async () => {
-  for (const tilt of [0, 30, 50]) {
-    const weight = await weighRice(
-      { radius: 6 },
-      { tilt: degrees(tilt), distance: 40 },
-      { camera: { focalRatio: FOCAL_RATIO, tilt: degrees(tilt) } }
-    );
-    assertNear(weight.grams, riceGrams(6), 0.05);
-    assert.equal(weight.trust, 0.25);
+test("without a plate the distance follows the tilt at the same height", () => {
+  for (const height of [30, 45]) {
+    for (const tilt of [0, 30, 50]) {
+      const view = {
+        tilt: degrees(tilt),
+        distance: height / Math.cos(degrees(tilt)),
+      };
+      const weight = weighRice({ radius: 6 }, view, {
+        camera: poseOf(view, height),
+      });
+      assertNear(weight.grams, riceGrams(6), 0.05);
+      assert.equal(weight.trust, 0.25);
+    }
   }
 });
 
-test("nothing is measured without a scale or a suitable food", async () => {
-  const box: PhotoBox = [0.3, 0.3, 0.6, 0.6];
-  const never = async () => assert.fail("the photo should not be segmented");
-  const rice = { name: "Nasi putih", group: "pokok", box, inBowl: false } as const;
-  assert.deepEqual(await measureFoods([rice], [], never), [undefined]);
-  assert.deepEqual(
-    await measureFoods([{ ...rice, inBowl: true }], [box], never),
-    [undefined]
-  );
-  assert.equal(canMeasure({ ...rice, group: "berkuah" }), false);
-  assert.equal(canMeasure({ ...rice, box: undefined }), false);
-  assert.equal(canMeasure({ ...rice, name: "Mie goreng" }), false);
-  assert.equal(canMeasure({ ...rice, name: "Nasi campur bumi" }), true);
+test("a plate shows how high the camera was held", () => {
+  for (const tilt of [0, 30, 50]) {
+    const view = { tilt: degrees(tilt), distance: 50 };
+    const { cameraHeight } = weighRice({ radius: 5 }, view, {
+      plate: { radius: 11.5 },
+      camera: poseOf(view),
+    });
+    assertNear(cameraHeight, 50 * Math.cos(degrees(tilt)), 0.03);
+  }
 });
 
-test("a plate cut off by the photo is not used as the scale", async () => {
-  const food = photographDisc({ radius: 5 }, { tilt: 0, distance: 40 });
-  const weights = await measureFoods(
-    [{ name: "Nasi putih", group: "pokok", box: food.box, inBowl: false }],
-    [[0, 0.1, 1, 0.9]],
-    async () => ({ ...PHOTO, masks: [new Uint8Array(MASK_SIZE ** 2).fill(1), food.mask] })
-  );
-  assert.deepEqual(weights, [undefined]);
+test("the usual height moves slowly towards what photos show", () => {
+  assert.equal(learnCameraHeight(35, 45), 38);
+  let height = 35;
+  for (let photo = 0; photo < 12; photo += 1) {
+    height = learnCameraHeight(height, 50);
+  }
+  assertNear(height, 50, 0.01);
 });
 
-test("an outline that misses the food is ignored", async () => {
+test("nothing is measured without a scale, an outline or a visible depth", () => {
   const view = { tilt: 0, distance: 40 };
-  const plate = photographDisc({ radius: 11.5 }, view);
-  const food = photographDisc({ radius: 6 }, view);
-  const weights = await measureFoods(
-    [{ name: "Nasi putih", group: "pokok", box: food.box, inBowl: false }],
-    [plate.box],
-    async () => ({ ...PHOTO, masks: [plate.mask, new Uint8Array(MASK_SIZE ** 2)] })
-  );
-  assert.deepEqual(weights, [undefined]);
+  const { outline, box } = photographDisc({ radius: 5 }, view);
+  const rice = { form: "nasi", box, outlines: [outline] } as const;
+  const photo = { ...PHOTO, plates: [], foods: [] };
+  const weigh = (food: Parameters<typeof measureFoods>[0][number], camera = poseOf(view)) =>
+    measureFoods([food], [], photo, camera).weights[0];
+  assert.ok(weigh(rice));
+  assert.deepEqual(measureFoods([rice], [], photo).weights, [undefined]);
+  assert.equal(weigh(rice, poseOf({ ...view, tilt: degrees(80) })), undefined);
+  assert.equal(weigh({ ...rice, outlines: [] }), undefined);
+  assert.equal(weigh({ ...rice, inBowl: true }), undefined);
+  assert.equal(weigh({ ...rice, form: "cairan" }), undefined);
+  assert.equal(weigh({ ...rice, form: undefined }), undefined);
+});
+
+test("only a whole plate that the AI also calls a dinner plate is a scale", () => {
+  const view = { tilt: 0, distance: 40 };
+  const food = photographDisc({ radius: 5 }, view);
+  const saucer = photographDisc({ radius: 7 }, view);
+  const cutOff = photographDisc({ radius: 40 }, view);
+  const rice = { form: "nasi", box: food.box, outlines: [food.outline] } as const;
+  const weigh = (told: PhotoBox[], plate: Outline) =>
+    measureFoods([rice], told, { ...PHOTO, plates: [[plate]], foods: [] }).weights;
+  assert.deepEqual(weigh([], saucer.outline), [undefined]);
+  assert.deepEqual(weigh([[0, 0, 1, 1]], cutOff.outline), [undefined]);
 });
 
 test("the measured weight moves the estimate halfway and never far", () => {

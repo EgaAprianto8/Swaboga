@@ -16,11 +16,11 @@ export async function resizeForSegmenter(
         : { height: LONG_SIDE }
     )
     .renderAsync();
-  const { base64, width, height } = await resized.saveAsync({
+  const { base64, ...saved } = await resized.saveAsync({
     base64: true,
     compress: 0.8,
     format: SaveFormat.JPEG,
   });
   if (!base64) throw new Error("The photo cannot be resized");
-  return { base64, width, height };
+  return { ...saved, base64 };
 }
