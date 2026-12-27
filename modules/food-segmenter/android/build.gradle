@@ -11,6 +11,7 @@ android {
   defaultConfig {
     versionCode 1
     versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
   }
   sourceSets {
     main.assets.srcDirs += '../../../assets/models'
@@ -18,6 +19,7 @@ android {
 }
 
 dependencies {
-  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+  // Versions from 1.30 send telemetry when the app starts and are twice as large.
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
   implementation 'androidx.exifinterface:exifinterface:1.4.1'
 }
