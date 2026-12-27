@@ -1,39 +1,50 @@
 name: Release APK
 
-# Push a tag such as v1.2.0 to build that commit and publish its APK.
-# The tag must match "version" in app.json. Tags on commits that are not
-# in main yet are published as pre-releases.
+# A push to main publishes an APK when "version" in app.json has no tag yet.
+# The release notes come from that version's section in CHANGELOG.md.
+# Other pushes to main stop after the first check.
+#
+# Pushing a tag such as v1.2.0 also works, for example to try a branch.
+# Tags on commits that are not in main yet are published as pre-releases.
 on:
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ github.ref }}
 
 jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check whether this version needs a release
+        id: version
+        run: bash .github/scripts/check-release.sh
+
   apk:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.check.outputs.tag }}
       # Android only updates an installed app when this certificate matches.
       CERT_SHA256: fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: Check the tag matches the app version
-        run: |
-          version=$(jq -r .expo.version app.json)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::Tag $TAG does not match version $version in app.json"
-            exit 1
-          fi
-          echo "APK=kaloop-$version.apk" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v7
         with:
@@ -58,6 +69,8 @@ jobs:
 
       - name: Check the signing certificate
         run: |
+          APK="kaloop-${TAG#v}.apk"
+          echo "APK=$APK" >> "$GITHUB_ENV"
           cp android/app/build/outputs/apk/release/app-release.apk "$APK"
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           certs=$("$apksigner" verify --print-certs "$APK")
@@ -73,6 +86,11 @@ jobs:
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
+            exit 0
+          fi
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            bash .github/scripts/release-notes.sh "${TAG#v}" > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "Kaloop ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
             exit 0
           fi
           # Checkout drops the tag message, which holds the release notes.
