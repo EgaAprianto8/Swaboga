@@ -13,7 +13,7 @@ import type { UserProfile } from "@/types/nutrition";
 import { formatDisplayDate } from "@/utils/date";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { formatNumber, formatWeight, parseDecimalInput } from "@/utils/number";
-import { computeBmiSummary } from "@/utils/nutrition";
+import { computeBmiSummary, GOAL_OPTIONS } from "@/utils/nutrition";
 
 const MIN_KG = 30;
 const MAX_KG = 250;
@@ -53,10 +53,16 @@ export function WeightTracker({ profile }: { profile: UserProfile }) {
     }
     setSaving(true);
     try {
-      await logWeight(Math.round(weight * 10) / 10);
+      const newGoal = await logWeight(Math.round(weight * 10) / 10);
       setDraft(null);
       triggerSuccessHaptic();
-      showToast(`Berat ${formatWeight(weight)} kg tersimpan.`);
+      const goalLabel = GOAL_OPTIONS.find(
+        (item) => item.value === newGoal
+      )?.label;
+      showToast(
+        `Berat ${formatWeight(weight)} kg tersimpan.` +
+          (goalLabel ? ` Tujuan kini ${goalLabel.toLowerCase()}.` : "")
+      );
     } catch (err) {
       setErrorText(
         err instanceof Error ? err.message : "Gagal menyimpan berat badan."

@@ -20,6 +20,7 @@ import {
   type BackupTables,
 } from "@/utils/backup";
 import { toBarcodeKey } from "@/utils/barcode-product";
+import { alignProfileGoal, resolveGoal } from "@/utils/goal";
 import { calculateNutritionTargets } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
 import { CUSTOM_QUICK_FOODS_STORAGE_KEY } from "@/utils/quick-foods";
@@ -264,6 +265,13 @@ function mapProfileRow(row: ProfileRow): UserProfile {
   };
 }
 
+function withResolvedGoal(input: ProfileInput): ProfileInput {
+  return {
+    ...input,
+    goal: resolveGoal(input.goal, input.weightKg, input.targetWeightKg),
+  };
+}
+
 function mapFoodLogRow(row: FoodLogRow): FoodLog {
   return {
     id: row.id,
@@ -312,10 +320,11 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
       const row = await db.getFirstAsync<ProfileRow>(
         "SELECT * FROM user_profile WHERE id = 1"
       );
-      return row ? mapProfileRow(row) : null;
+      return row ? alignProfileGoal(mapProfileRow(row)) : null;
     },
 
-    async saveProfile(input) {
+    async saveProfile(profileInput) {
+      const input = withResolvedGoal(profileInput);
       const targets = calculateNutritionTargets(input);
       const now = new Date().toISOString();
 
@@ -732,9 +741,11 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
       write(data);
     },
     async getProfile() {
-      return read().profile;
+      const { profile } = read();
+      return profile && alignProfileGoal(profile);
     },
-    async saveProfile(input) {
+    async saveProfile(profileInput) {
+      const input = withResolvedGoal(profileInput);
       const data = read();
       const targets = calculateNutritionTargets(input);
       const profile: UserProfile = {

@@ -17,7 +17,7 @@ export function suggestTargetWeightKg(
 ): number {
   const safeWeight = Number.isFinite(weightKg) && weightKg >= 30 ? weightKg : 65;
   if (goal === "lose") {
-    return Math.max(35, Math.round((safeWeight - 3) * 10) / 10);
+    return Math.max(30, Math.round((safeWeight - 3) * 10) / 10);
   }
   if (goal === "gain") {
     return Math.min(250, Math.round((safeWeight + 3) * 10) / 10);

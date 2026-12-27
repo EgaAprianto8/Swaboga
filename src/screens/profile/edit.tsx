@@ -13,10 +13,11 @@ import { StickyFooter } from "@/components/sticky-footer";
 import { SubScreenHeader } from "@/components/sub-screen-header";
 import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
+import { useGoalForm } from "@/hooks/use-goal-form";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { useToast } from "@/hooks/use-toast";
-import type { ActivityLevel, Gender, GoalType } from "@/types/nutrition";
+import type { ActivityLevel, Gender } from "@/types/nutrition";
 import { triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
@@ -55,23 +56,24 @@ function EditProfileForm() {
   const [weight, setWeight] = useState(
     profile ? formatDecimal(profile.weightKg) : ""
   );
-  const [targetWeight, setTargetWeight] = useState(
-    profile ? formatDecimal(profile.targetWeightKg) : ""
-  );
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(
     profile?.activityLevel ?? "light"
   );
-  const [goal, setGoal] = useState<GoalType>(profile?.goal ?? "maintain");
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
+  const weightKg = parseDecimalInput(weight);
+  const { goal, targetText, setGoal, setTargetText } = useGoalForm(
+    profile,
+    weightKg
+  );
   const input = {
     name: name.trim() || "Pengguna Kaloop",
     gender,
     age: parseDecimalInput(age),
     heightCm: parseDecimalInput(height),
-    weightKg: parseDecimalInput(weight),
-    targetWeightKg: parseDecimalInput(targetWeight),
+    weightKg,
+    targetWeightKg: parseDecimalInput(targetText),
     activityLevel,
     goal,
   };
@@ -150,13 +152,17 @@ function EditProfileForm() {
           <StepperRow
             label="Target berat"
             unit="kg"
-            value={targetWeight}
-            onChangeText={typed(setTargetWeight)}
+            value={targetText}
+            onChangeText={typed(setTargetText)}
             step={0.5}
             min={30}
             max={250}
             startAt={60}
           />
+        </View>
+        <View>
+          <SectionTitle title="Tujuan" />
+          <ChoiceList options={GOAL_OPTIONS} value={goal} onChange={setGoal} />
         </View>
         <View>
           <SectionTitle title="Aktivitas" />
@@ -165,10 +171,6 @@ function EditProfileForm() {
             value={activityLevel}
             onChange={setActivityLevel}
           />
-        </View>
-        <View>
-          <SectionTitle title="Tujuan" />
-          <ChoiceList options={GOAL_OPTIONS} value={goal} onChange={setGoal} />
         </View>
         {bmi ? (
           <View style={styles.result}>

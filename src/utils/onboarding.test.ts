@@ -10,7 +10,7 @@ test("suggestTargetWeightKg computes sensible goal-aware defaults", () => {
   assert.equal(suggestTargetWeightKg(70, "lose"), 67);
   assert.equal(suggestTargetWeightKg(70, "maintain"), 70);
   assert.equal(suggestTargetWeightKg(70, "gain"), 73);
-  assert.equal(suggestTargetWeightKg(36, "lose"), 35);
+  assert.equal(suggestTargetWeightKg(32, "lose"), 30);
 });
 
 test("validateOnboardingStep validates body metrics on step 1 and target weight on step 4", () => {

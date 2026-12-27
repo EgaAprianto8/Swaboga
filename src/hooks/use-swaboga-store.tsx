@@ -25,6 +25,7 @@ import type {
   DailyTrendPoint,
   FoodLog,
   FoodLogUpdateInput,
+  GoalType,
   MealType,
   NewFoodLogInput,
   ProfileInput,
@@ -106,7 +107,8 @@ interface SwabogaContextValue {
   adjustWater: (deltaMl: number) => Promise<void>;
   getBarcodeProduct: (barcode: string) => Promise<BarcodeProduct | null>;
   saveBarcodeProduct: (product: BarcodeProduct) => Promise<void>;
-  logWeight: (weightKg: number) => Promise<void>;
+  /** Resolves to the new goal when this weight changed it. */
+  logWeight: (weightKg: number) => Promise<GoalType | null>;
   updateReminderSettings: (
     next: ReminderSettings,
     requestPermission?: boolean
@@ -380,8 +382,9 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   const logWeight = useCallback(
     async (weightKg: number) => {
       const activeRepo = repo ?? (await getSwabogaRepository());
+      let newGoal: GoalType | null = null;
       if (profile) {
-        await activeRepo.saveProfile({
+        const saved = await activeRepo.saveProfile({
           name: profile.name,
           gender: profile.gender,
           age: profile.age,
@@ -391,9 +394,11 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
           activityLevel: profile.activityLevel,
           goal: profile.goal,
         });
+        if (saved.goal !== profile.goal) newGoal = saved.goal;
       }
       await activeRepo.addWeightLog(getTodayDateKey(), weightKg);
       await loadData(activeRepo);
+      return newGoal;
     },
     [loadData, profile, repo]
   );

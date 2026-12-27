@@ -20,10 +20,11 @@ import {
 import { StickyFooter } from "@/components/sticky-footer";
 import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
+import { useGoalForm } from "@/hooks/use-goal-form";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { CLOUD_BACKUP_SUPPORTED } from "@/services/cloud-backup";
-import type { ActivityLevel, Gender, GoalType } from "@/types/nutrition";
+import type { ActivityLevel, Gender } from "@/types/nutrition";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
@@ -35,7 +36,6 @@ import {
 } from "@/utils/nutrition";
 import {
   ONBOARDING_STEP_COUNT,
-  suggestTargetWeightKg,
   validateOnboardingStep,
 } from "@/utils/onboarding";
 
@@ -64,20 +64,17 @@ export function OnboardingScreen() {
   const [weight, setWeight] = useState(
     profile ? formatDecimal(profile.weightKg) : ""
   );
-  // Null follows the suggestion for the chosen goal until the user edits it.
-  const [targetWeight, setTargetWeight] = useState<string | null>(
-    profile ? formatDecimal(profile.targetWeightKg) : null
-  );
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(
     profile?.activityLevel ?? "light"
   );
-  const [goal, setGoal] = useState<GoalType>(profile?.goal ?? "maintain");
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const weightKg = parseDecimalInput(weight);
-  const targetText =
-    targetWeight ?? formatDecimal(suggestTargetWeightKg(weightKg, goal));
+  const { goal, targetText, setGoal, setTargetText } = useGoalForm(
+    profile,
+    weightKg
+  );
   const input = {
     name: name.trim() || "Pengguna Kaloop",
     gender,
@@ -256,7 +253,7 @@ export function OnboardingScreen() {
             label="Target berat"
             unit="kg"
             value={targetText}
-            onChangeText={typed(setTargetWeight)}
+            onChangeText={typed(setTargetText)}
             step={0.5}
             min={30}
             max={250}
