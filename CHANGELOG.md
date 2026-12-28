@@ -1,5 +1,11 @@
 # Riwayat versi
 
+## 1.5.1
+
+- "Ganti" pada hasil foto kini melihat fotonya lagi dengan nama yang Anda tulis, jadi beratnya mengikuti foto dan bukan porsi umum
+- Foto lebih jarang gagal dibaca saat Gemini sibuk atau kuota hariannya habis
+- Tujuan di Riwayat kini mengikuti profil yang berlaku pada tanggal itu, dan tujuan yang pernah diisi sendiri untuk hari-hari lama dihapus
+
 ## 1.5.0
 
 - Masuk dengan Google untuk mencadangkan catatan secara otomatis dan memulihkannya di HP baru
