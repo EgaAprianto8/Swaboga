@@ -1,15 +1,16 @@
-import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { CalorieRing } from "@/components/calorie-ring";
 import { IconButton, TextLink } from "@/components/controls";
+import { DayGoal } from "@/components/day-goal";
 import { FoodArt } from "@/components/food-art";
 import { ThemedText } from "@/components/themed-text";
 import { useAppTheme } from "@/hooks/use-theme-mode";
 import { ON_HEAD, radius } from "@/theme";
 import type { FoodLog, MealType } from "@/types/nutrition";
 import { classifyCalendarDay } from "@/utils/calendar";
+import type { GoalRecord } from "@/utils/goal-history";
 import { formatNumber } from "@/utils/number";
 import { MEAL_OPTIONS } from "@/utils/nutrition";
 
@@ -28,7 +29,6 @@ export function DaySummary({
   title,
   logs,
   waterMl,
-  targetCalories,
   isToday,
   goal,
   onLog,
@@ -37,15 +37,14 @@ export function DaySummary({
   title: string;
   logs: readonly FoodLog[];
   waterMl: number;
-  /** Null when the target of this day is not known. */
-  targetCalories: number | null;
   isToday: boolean;
-  /** The goal that applied on this day. */
-  goal: ReactNode;
+  /** The goal that applied on this day, null when it was not recorded. */
+  goal: GoalRecord | null;
   onLog: () => void;
   onOpenJournal: () => void;
 }) {
   const { palette } = useAppTheme();
+  const targetCalories = goal?.dailyCalories ?? null;
   const sum = (key: "calories" | "proteinG" | "carbsG" | "fatG") =>
     logs.reduce((total, log) => total + log[key], 0);
   const calories = Math.round(sum("calories"));
@@ -140,7 +139,7 @@ export function DaySummary({
             )}
           </View>
         </View>
-        {goal}
+        {goal ? <DayGoal record={goal} /> : null}
       </View>
 
       <View style={styles.body}>

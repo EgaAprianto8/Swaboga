@@ -5,12 +5,11 @@ import type { ProfileInput, UserProfile } from "../types/nutrition";
 import { classifyCalendarDay } from "./calendar";
 import { alignProfileGoal } from "./goal";
 import {
-  estimatePastGoal,
   findGoalOn,
-  getFirstRecordedKey,
   getMissingGoalRecords,
   type GoalRecord,
-  PAST_GOAL_KEY,
+  hasRealDate,
+  toGoalRecord,
 } from "./goal-history";
 import { calculateNutritionTargets } from "./nutrition";
 
@@ -82,7 +81,7 @@ test("a day keeps the goal it had after the goal changes", () => {
 
 test("days before the first save of an older version stay unknown", () => {
   const records = record([], LOSING, "2026-12-28");
-  assert.equal(getFirstRecordedKey(records), "2026-12-20");
+  assert.equal(records[0].dateKey, "2026-12-20");
   assert.equal(findGoalOn(records, "2026-12-07"), null);
   assert.equal(classifyCalendarDay(2495, null), "unknown");
 });
@@ -113,21 +112,28 @@ test("a corrected old profile counts from the day of the correction", () => {
   assert.equal(findGoalOn(records, "2026-12-28")?.goal, "lose");
 });
 
-test("a goal filled in later covers only days without a record", () => {
-  const records = record([], LOSING, "2026-12-28");
-  const past = estimatePastGoal(
-    "gain",
-    LOSING,
-    [
-      { id: 1, dateKey: "2026-12-02", weightKg: 70, createdAt: "" },
-      { id: 2, dateKey: "2026-12-20", weightKg: 72, createdAt: "" },
-    ],
-    "2026-12-20"
+test("a record from a wrong phone clock does not hide the goal of today", () => {
+  for (const updatedAt of [new Date(2027, 0, 20), new Date(Number.NaN)]) {
+    const profile = {
+      ...LOSING,
+      updatedAt: Number.isNaN(updatedAt.getTime())
+        ? "?"
+        : updatedAt.toISOString(),
+    };
+    const records = record([], profile, "2026-12-28");
+    assert.equal(findGoalOn(records, "2026-12-28")?.goal, "lose");
+    assert.equal(findGoalOn(records, "2026-12-27"), null);
+  }
+
+  const ahead = toGoalRecord("2027-01-20", GAINING);
+  const records = record([ahead], LOSING, "2026-12-28");
+  assert.equal(findGoalOn(records, "2026-12-28")?.goal, "lose");
+});
+
+test("only records with a real date are kept", () => {
+  const keys = ["0000-00-00", "NaN-NaN-NaN", "2026-12-28"];
+  assert.deepEqual(
+    keys.map((key) => hasRealDate(toGoalRecord(key, LOSING))),
+    [false, false, true]
   );
-  const { tdee } = makeProfile({ weightKg: 70 }, new Date());
-  assert.equal(past.dailyCalories, tdee + 300);
-  const all = [past, ...records];
-  assert.equal(findGoalOn(all, "2026-12-07")?.dateKey, PAST_GOAL_KEY);
-  assert.equal(findGoalOn(all, "2026-12-20")?.goal, "lose");
-  assert.equal(getFirstRecordedKey(all), "2026-12-20");
 });

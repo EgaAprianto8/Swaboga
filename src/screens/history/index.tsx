@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
 import { CalorieTrendChart } from "@/components/calorie-trend-chart";
 import { Segmented, type SegmentOption } from "@/components/controls";
-import { DayGoal } from "@/components/day-goal";
 import { DaySummary } from "@/components/day-summary";
 import { MonthCalendar } from "@/components/month-calendar";
 import { ThemedText } from "@/components/themed-text";
@@ -244,17 +243,8 @@ export function HistoryScreen() {
             title={formatDisplayDate(calendarDateKey, todayKey)}
             logs={inspectedLogs}
             waterMl={inspectedWaterMl}
-            targetCalories={
-              getGoalOn(calendarDateKey)?.dailyCalories ?? null
-            }
             isToday={calendarDateKey === todayKey}
-            goal={
-              <DayGoal
-                key={calendarDateKey}
-                dateKey={calendarDateKey}
-                todayKey={todayKey}
-              />
-            }
+            goal={getGoalOn(calendarDateKey)}
             onLog={() => openForSelectedDate("/add-food")}
             onOpenJournal={() => openForSelectedDate("/food-journal")}
           />

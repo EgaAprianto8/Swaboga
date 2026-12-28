@@ -167,7 +167,7 @@ export function MonthCalendar({
           { label: "Di bawah target", color: palette.logged },
           { label: "Melebihi", color: palette.overTarget },
           ...(statuses.includes("unknown")
-            ? [{ label: "Tujuan belum diisi", color: null }]
+            ? [{ label: "Belum ada target", color: null }]
             : []),
         ].map((item) => (
           <View key={item.label} style={styles.legendItem}>

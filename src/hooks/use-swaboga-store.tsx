@@ -41,7 +41,11 @@ import {
   shiftDateKey,
   toLocalDateKey,
 } from "@/utils/date";
-import { findGoalOn, type GoalRecord } from "@/utils/goal-history";
+import {
+  findGoalOn,
+  type GoalRecord,
+  toGoalRecord,
+} from "@/utils/goal-history";
 import { inferDefaultMealType } from "@/utils/my-foods";
 import { summarizeDailyIntake } from "@/utils/nutrition";
 import {
@@ -79,8 +83,6 @@ interface SwabogaContextValue {
   status: StoreStatus;
   errorMessage: string | null;
   profile: UserProfile | null;
-  /** Goals and targets by the date they started, oldest first. */
-  goalHistory: GoalRecord[];
   /** The goal and targets of a day, or null when they were never recorded. */
   getGoalOn: (dateKey: string) => GoalRecord | null;
   selectedDate: string;
@@ -112,7 +114,6 @@ interface SwabogaContextValue {
   getMonthlySummaries: (yearMonthPrefix: string) => Promise<DailyTrendPoint[]>;
   getFoodLogsByDate: (dateKey: string) => Promise<FoodLog[]>;
   saveProfile: (input: ProfileInput) => Promise<UserProfile>;
-  setPastGoal: (goal: GoalType) => Promise<void>;
   addFoodLog: (input: NewFoodLogInput) => Promise<FoodLog>;
   addCustomQuickFood: (input: NewCustomQuickFoodInput) => Promise<void>;
   removeCustomQuickFood: (id: string) => Promise<void>;
@@ -337,17 +338,12 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
   );
 
   const getGoalOn = useCallback(
-    (dateKey: string) => findGoalOn(goalHistory, dateKey),
-    [goalHistory]
-  );
-
-  const setPastGoal = useCallback(
-    async (goal: GoalType) => {
-      const activeRepo = repo ?? (await getSwabogaRepository());
-      await activeRepo.setPastGoal(goal);
-      await loadData(activeRepo);
-    },
-    [loadData, repo]
+    (dateKey: string) =>
+      // Today always shows the goal in the profile.
+      profile && dateKey >= todayKey
+        ? toGoalRecord(dateKey, profile)
+        : findGoalOn(goalHistory, dateKey),
+    [goalHistory, profile, todayKey]
   );
 
   const addFoodLog = useCallback(
@@ -620,7 +616,6 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       status,
       errorMessage,
       profile,
-      goalHistory,
       getGoalOn,
       selectedDate,
       setSelectedDate,
@@ -647,7 +642,6 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       getMonthlySummaries,
       getFoodLogsByDate,
       saveProfile,
-      setPastGoal,
       addFoodLog,
       addCustomQuickFood,
       removeCustomQuickFood,
@@ -665,7 +659,6 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       status,
       errorMessage,
       profile,
-      goalHistory,
       getGoalOn,
       selectedDate,
       setSelectedDate,
@@ -692,7 +685,6 @@ export function SwabogaProvider({ children }: { children: React.ReactNode }) {
       getMonthlySummaries,
       getFoodLogsByDate,
       saveProfile,
-      setPastGoal,
       addFoodLog,
       addCustomQuickFood,
       removeCustomQuickFood,

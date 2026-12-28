@@ -24,10 +24,9 @@ import { toBarcodeKey } from "@/utils/barcode-product";
 import { getTodayDateKey } from "@/utils/date";
 import { alignProfileGoal, resolveGoal } from "@/utils/goal";
 import {
-  estimatePastGoal,
-  getFirstRecordedKey,
   getMissingGoalRecords,
   type GoalRecord,
+  hasRealDate,
 } from "@/utils/goal-history";
 import { calculateNutritionTargets, DEFAULT_GOAL_PACE } from "@/utils/nutrition";
 import { computeMyFoods, type MyFoodsSummary } from "@/utils/my-foods";
@@ -73,8 +72,6 @@ export interface SwabogaRepository {
   saveProfile(input: ProfileInput): Promise<UserProfile>;
   /** Oldest first. Also records a goal that is not in the history yet. */
   getGoalHistory(): Promise<GoalRecord[]>;
-  /** Saves the goal the user had before the first recorded day. */
-  setPastGoal(goal: GoalType): Promise<void>;
   getFoodLogsByDate(dateKey: string): Promise<FoodLog[]>;
   getRecentAndFrequentFoods(limit?: number): Promise<MyFoodsSummary>;
   addFoodLog(input: NewFoodLogInput): Promise<FoodLog>;
@@ -380,7 +377,14 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
     );
 
   const updateGoalHistory = async () => {
-    const records = await readGoalHistory();
+    const stored = await readGoalHistory();
+    const records = stored.filter(hasRealDate);
+    for (const record of stored) {
+      if (hasRealDate(record)) continue;
+      await db.runAsync("DELETE FROM goal_history WHERE date_key = ?", [
+        record.dateKey,
+      ]);
+    }
     const row = await db.getFirstAsync<ProfileRow>(
       "SELECT * FROM user_profile WHERE id = 1"
     );
@@ -422,23 +426,6 @@ function createSqliteRepository(db: SQLite.SQLiteDatabase): SwabogaRepository {
     },
 
     getGoalHistory: updateGoalHistory,
-
-    async setPastGoal(goal) {
-      const firstKey = getFirstRecordedKey(await updateGoalHistory());
-      const profile = await this.getProfile();
-      if (!profile || !firstKey) return;
-      const weightLogs = await db.getAllAsync<WeightLogRow>(
-        "SELECT * FROM weight_logs ORDER BY date_key, id"
-      );
-      await writeGoalRecord(
-        estimatePastGoal(
-          goal,
-          profile,
-          weightLogs.map(mapWeightLogRow),
-          firstKey
-        )
-      );
-    },
 
     async saveProfile(profileInput) {
       // The profile about to be replaced may not be in the history yet.
@@ -869,9 +856,9 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
     const byDate = new Map(
       [...data.goalHistory, ...records].map((item) => [item.dateKey, item])
     );
-    data.goalHistory = [...byDate.values()].sort((a, b) =>
-      a.dateKey < b.dateKey ? -1 : 1
-    );
+    data.goalHistory = [...byDate.values()]
+      .filter(hasRealDate)
+      .sort((a, b) => (a.dateKey < b.dateKey ? -1 : 1));
   };
 
   const toCurrentProfile = (profile: UserProfile) =>
@@ -913,17 +900,6 @@ function createWebStorageFallbackRepository(): SwabogaRepository {
       updateGoalHistory(data);
       write(data);
       return data.goalHistory;
-    },
-    async setPastGoal(goal) {
-      const data = read();
-      updateGoalHistory(data);
-      const firstKey = getFirstRecordedKey(data.goalHistory);
-      if (!data.profile || !firstKey) return;
-      const profile = toCurrentProfile(data.profile);
-      putGoalRecords(data, [
-        estimatePastGoal(goal, profile, data.weightLogs, firstKey),
-      ]);
-      write(data);
     },
     async saveProfile(profileInput) {
       const data = read();
