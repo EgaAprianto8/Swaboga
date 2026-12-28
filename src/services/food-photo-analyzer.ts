@@ -24,6 +24,7 @@ import {
   applyOutlines,
   checkEstimatedFoods,
   type EstimatedFood,
+  linkOutlines,
   NUTRITION_INSTRUCTION,
   NUTRITION_SCHEMA,
   PHOTO_ALTERNATIVES_SCHEMA,
@@ -32,6 +33,7 @@ import {
   PHOTO_GROUP_SCHEMA,
   PHOTO_INSTRUCTION,
   readOtherName,
+  type OutlineBoxes,
 } from "./food-photo-layers";
 
 export class FoodInputGuardError extends Error {
@@ -85,6 +87,7 @@ export interface AnalyzeFoodPhotoParams {
   mealType?: MealType;
   /** Outlines of the foods in the photo, so their weight can be measured. */
   outlines?: Promise<PhotoOutlines | undefined>;
+  outlineBoxes?: OutlineBoxes;
   camera?: CameraPose;
 }
 
@@ -579,6 +582,7 @@ export async function analyzeFoodPhoto({
   userContext,
   mealType,
   outlines,
+  outlineBoxes,
   camera,
 }: AnalyzeFoodPhotoParams): Promise<FoodPhotoAnalysisResult> {
   const cleanBase64 = stripBase64DataPrefix(base64Image);
@@ -622,10 +626,13 @@ export async function analyzeFoodPhoto({
   );
   const { plates, ...estimate } = parseEstimate(rawText);
   const photo = await outlines;
-  const measured = photo && applyOutlines(estimate.items, plates, photo, camera);
-  const foods = measured
-    ? keepTypedWeights(safeContext, estimate.items, measured.foods)
-    : estimate.items;
+  const outlined =
+    photo && (await linkOutlines(estimate.items, photo, outlineBoxes));
+  const measured =
+    outlined && applyOutlines(outlined, plates, photo, camera);
+  // An amount typed by the user is better than a measurement.
+  const foods =
+    (/\d/.test(safeContext) ? outlined : measured?.foods) ?? estimate.items;
   return {
     ...estimate,
     items: await checkFigures(apiKey, foods),
@@ -653,20 +660,6 @@ function askAboutPhoto(
       },
     ],
   });
-}
-
-/** An amount typed by the user is better than a measurement. */
-function keepTypedWeights(
-  typed: string,
-  estimated: readonly EstimatedFood[],
-  measured: readonly EstimatedFood[]
-): EstimatedFood[] {
-  return /\d/.test(typed)
-    ? estimated.map((food, index) => ({
-        ...food,
-        outlines: measured[index].outlines,
-      }))
-    : [...measured];
 }
 
 function checkFigures(apiKey: string, foods: readonly EstimatedFood[]) {
@@ -739,17 +732,15 @@ export async function correctPhotoFood({
     name: found.name.charAt(0).toUpperCase() + found.name.slice(1),
     otherName: undefined,
     box: box ?? found.box,
+    outlines: food.outlines,
   };
-  // The other foods stay in, so that they keep their own outlines.
+  // The other foods show whether this one is partly hidden.
   const others = foods.filter((other) => other !== food);
-  const measured = outlines
-    ? keepTypedWeights(
-        typed.sanitized,
-        [estimated],
-        applyOutlines([estimated, ...others], plates, outlines, camera).foods
-      )
-    : [estimated];
-  const [corrected] = await checkFigures(apiKey, measured.slice(0, 1));
+  const [measured] =
+    outlines && !/\d/.test(typed.sanitized)
+      ? applyOutlines([estimated, ...others], plates, outlines, camera).foods
+      : [estimated];
+  const [corrected] = await checkFigures(apiKey, [measured]);
   return corrected;
 }
 

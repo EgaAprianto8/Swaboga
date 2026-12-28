@@ -1,7 +1,7 @@
 import {
-  areaOf,
-  boundsOf,
+  dropSpecks,
   type Outline,
+  type PhotoBox,
   type PhotoOutlines,
   type Point,
 } from "../utils/photo-outlines";
@@ -16,13 +16,13 @@ export interface SegmenterPhoto {
 /** Roboflow refused the request, which the user has to solve in their account. */
 export class SegmenterAccountError extends Error {}
 
-const SEGMENT_URL = "https://serverless.roboflow.com/sam3/concept_segment";
+const SEGMENT_URL = "https://serverless.roboflow.com/sam3";
 const PLATE = "plate";
 const FOODS = ["food", "drink"];
 const MIN_CONFIDENCE = 0.4;
-/** Outlines this small next to the main one are specks, not food. */
-const MIN_OUTLINE_SHARE = 0.01;
 const TIMEOUT_MS = 20_000;
+/** The user is already waiting by then, and has usable outlines. */
+const BOXES_TIMEOUT_MS = 8_000;
 const ACCOUNT_ERRORS: Record<number, string> = {
   401: "API key Roboflow ditolak. Periksa di Pengaturan.",
   402: "Jatah gratis Roboflow bulan ini habis.",
@@ -44,9 +44,7 @@ function readOutlines(masks: unknown): Outline[] {
     );
     return points.length >= 3 ? [points] : [];
   });
-  const sizes = outlines.map((outline) => areaOf(boundsOf([outline])));
-  const smallest = MIN_OUTLINE_SHARE * Math.max(...sizes);
-  return outlines.filter((_, index) => sizes[index] > smallest);
+  return dropSpecks(outlines);
 }
 
 /** The outlines of every object found for each of the words. */
@@ -65,15 +63,17 @@ export function readObjects(
     .filter((outlines) => outlines.length > 0);
 }
 
-/** Outlines plates and foods with SAM 3 on Roboflow, in one request. */
-export async function outlinePhoto(
+async function askSegmenter(
   apiKey: string,
-  { uri, base64, width, height }: SegmenterPhoto
-): Promise<PhotoOutlines> {
+  task: "concept_segment" | "visual_segment",
+  base64: string,
+  question: object,
+  timeoutMs: number
+): Promise<unknown> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(SEGMENT_URL, {
+    const response = await fetch(`${SEGMENT_URL}/${task}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -81,8 +81,8 @@ export async function outlinePhoto(
       },
       body: JSON.stringify({
         image: { type: "base64", value: base64 },
-        prompts: [PLATE, ...FOODS].map((text) => ({ type: "text", text })),
         format: "polygon",
+        ...question,
       }),
       signal: controller.signal,
     });
@@ -92,15 +92,63 @@ export async function outlinePhoto(
         ? new SegmenterAccountError(reason)
         : new Error(`Roboflow answered ${response.status}`);
     }
-    const answer: unknown = await response.json();
-    return {
-      uri,
-      width,
-      height,
-      plates: readObjects(answer, [PLATE]),
-      foods: readObjects(answer, FOODS),
-    };
+    return await response.json();
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Outlines plates and foods with SAM 3 on Roboflow, in one request. */
+export async function outlinePhoto(
+  apiKey: string,
+  { uri, base64, width, height }: SegmenterPhoto
+): Promise<PhotoOutlines> {
+  const answer = await askSegmenter(
+    apiKey,
+    "concept_segment",
+    base64,
+    { prompts: [PLATE, ...FOODS].map((text) => ({ type: "text", text })) },
+    TIMEOUT_MS
+  );
+  return {
+    uri,
+    width,
+    height,
+    plates: readObjects(answer, [PLATE]),
+    foods: readObjects(answer, FOODS),
+  };
+}
+
+/** Outlines the food in each box, in one request. The words alone often draw one line around touching foods. */
+export async function outlineBoxes(
+  apiKey: string,
+  { base64, width, height }: SegmenterPhoto,
+  boxes: readonly PhotoBox[]
+): Promise<Outline[][]> {
+  const answer = await askSegmenter(
+    apiKey,
+    "visual_segment",
+    base64,
+    {
+      prompts: {
+        prompts: boxes.map(([left, top, right, bottom]) => ({
+          box: {
+            x: ((left + right) / 2) * width,
+            y: ((top + bottom) / 2) * height,
+            width: (right - left) * width,
+            height: (bottom - top) * height,
+          },
+        })),
+      },
+      multimask_output: false,
+    },
+    BOXES_TIMEOUT_MS
+  );
+  const found = toRecords((answer as { predictions?: unknown } | null)?.predictions);
+  if (found.length !== boxes.length) {
+    throw new Error("Roboflow left out some boxes");
+  }
+  return found.map(({ confidence, masks }) =>
+    Number(confidence) >= MIN_CONFIDENCE ? readOutlines(masks) : []
+  );
 }

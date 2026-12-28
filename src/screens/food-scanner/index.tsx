@@ -54,7 +54,11 @@ import {
   correctPhotoFood,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
-import { outlinePhoto, SegmenterAccountError } from "@/services/food-segmenter";
+import {
+  outlineBoxes,
+  outlinePhoto,
+  SegmenterAccountError,
+} from "@/services/food-segmenter";
 import { resizeForSegmenter } from "@/services/photo-resize";
 import { CAMERA, radius } from "@/theme";
 import type { MealType } from "@/types/nutrition";
@@ -64,7 +68,7 @@ import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { parseMealParamOrDefault } from "@/utils/my-foods";
 import { goBackOrHome } from "@/utils/navigation";
 import { formatNumber } from "@/utils/number";
-import type { PhotoOutlines } from "@/utils/photo-outlines";
+import type { PhotoBox, PhotoOutlines } from "@/utils/photo-outlines";
 import type { CameraPose } from "@/utils/portion-geometry";
 
 import { BarcodeModeView } from "./barcode-mode-view";
@@ -184,6 +188,12 @@ export function FoodScannerScreen({
     return () => sub.remove();
   }, [openedFromWidget]);
 
+  // The weights the AI gives are still usable without outlines.
+  const reportSegmenterError = (err: unknown) => {
+    if (err instanceof SegmenterAccountError) showToast(err.message, "error");
+    return undefined;
+  };
+
   const outlineFoods = async (key: string, uri: string) => {
     try {
       const found = await outlinePhoto(key, await resizeForSegmenter(uri));
@@ -191,9 +201,20 @@ export function FoodScannerScreen({
       setOutlines(found);
       return found;
     } catch (err) {
-      // The weights the AI gives are still usable without outlines.
-      if (err instanceof SegmenterAccountError) showToast(err.message, "error");
-      return undefined;
+      return reportSegmenterError(err);
+    }
+  };
+
+  const outlineAgain = async (
+    key: string,
+    uri: string,
+    boxes: readonly PhotoBox[]
+  ) => {
+    try {
+      const resized = await resizeForSegmenter(uri);
+      return await outlineBoxes(key, resized, boxes);
+    } catch (err) {
+      return reportSegmenterError(err);
     }
   };
 
@@ -219,6 +240,9 @@ export function FoodScannerScreen({
           : segmenterKey
             ? outlineFoods(segmenterKey, image.uri)
             : undefined,
+        outlineBoxes: segmenterKey
+          ? (photo, boxes) => outlineAgain(segmenterKey, photo.uri, boxes)
+          : undefined,
         camera: image.camera,
       });
       if (!result.isFood || result.items.length === 0) {

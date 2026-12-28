@@ -20,8 +20,11 @@ import {
 } from "../utils/nutrition-guard";
 import {
   assignOutlines,
+  type Outline,
+  overlapOf,
   type PhotoBox,
   type PhotoOutlines,
+  separateFoods,
 } from "../utils/photo-outlines";
 import {
   type CameraPose,
@@ -154,7 +157,15 @@ function toRecords(value: unknown): Record<string, unknown>[] {
 
 const keyOf = (name: string) => name.toLowerCase();
 
-/** The first usable other name in the answer for one food. */
+/** The same for "Tumis tempe buncis" and "Tumis buncis dan tempe". */
+const wordsOf = (name: string) =>
+  keyOf(name)
+    .split(/[^\p{L}\d]+/u)
+    .filter((word) => word !== "" && word !== "dan" && word !== "dengan")
+    .sort()
+    .join(" ");
+
+/** The first other name in the answer that is really another food. */
 export function readOtherName(name: string, value: unknown): string | undefined {
   return (Array.isArray(value) ? value : [])
     .map((entry) =>
@@ -166,7 +177,7 @@ export function readOtherName(name: string, value: unknown): string | undefined 
             .slice(0, MAX_NAME_LENGTH)
         : ""
     )
-    .find((other) => other !== "" && keyOf(other) !== keyOf(name));
+    .find((other) => other !== "" && wordsOf(other) !== wordsOf(name));
 }
 
 function parseNutrition(rawText: string): Map<number, NutritionPer100g> {
@@ -243,27 +254,62 @@ export interface MeasuredFoods {
   cameraHeight?: number;
 }
 
-/** Links each food to its outlines and corrects its weight with their area. */
+/** Outlines the food in each box, or gives nothing when that fails. */
+export type OutlineBoxes = (
+  photo: PhotoOutlines,
+  boxes: readonly PhotoBox[]
+) => Promise<Outline[][] | undefined>;
+
+/**
+ * Links each food to its outlines. A food without any usually lies inside the
+ * outline of a food beside it, so those are outlined again by their boxes.
+ */
+export async function linkOutlines(
+  foods: readonly EstimatedFood[],
+  photo: PhotoOutlines,
+  outlineBoxes?: OutlineBoxes
+): Promise<EstimatedFood[]> {
+  const outlines = assignOutlines(
+    foods.map(({ box }) => box),
+    photo
+  );
+  const missed = foods.flatMap(({ box }, index) =>
+    box && outlines[index].length === 0 ? [box] : []
+  );
+  const unclear = foods.flatMap(({ box }, index) =>
+    box && missed.some((other) => overlapOf(box, other) > 0)
+      ? [{ box, index }]
+      : []
+  );
+  if (outlineBoxes && unclear.length > 0) {
+    const found = await outlineBoxes(
+      photo,
+      unclear.map(({ box }) => box)
+    );
+    unclear.forEach(({ index }, at) => {
+      if (found?.[at]?.length) outlines[index] = found[at];
+    });
+  }
+  const separate = separateFoods(outlines);
+  return foods.map((food, index) => ({ ...food, outlines: separate[index] }));
+}
+
+/** Corrects the weight of outlined foods with the area they cover. */
 export function applyOutlines(
   foods: readonly EstimatedFood[],
   plates: readonly PhotoBox[],
   photo: PhotoOutlines,
   camera?: CameraPose
 ): MeasuredFoods {
-  const outlines = assignOutlines(
-    foods.map(({ box }) => box),
-    photo
-  );
   const { weights, cameraHeight } = measureFoods(
-    foods.map((food, index) => ({ ...food, outlines: outlines[index] })),
+    foods.map((food) => ({ ...food, outlines: food.outlines ?? [] })),
     plates,
     photo,
     camera
   );
   return {
     cameraHeight,
-    foods: foods.map((estimate, index) => {
-      const food = { ...estimate, outlines: outlines[index] };
+    foods: foods.map((food, index) => {
       const measured = weights[index];
       if (!measured) return food;
       const factor = weightFactor(food.estimatedGrams, measured);

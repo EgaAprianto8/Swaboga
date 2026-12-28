@@ -7,6 +7,7 @@ import {
   fillOutlines,
   MASK_SIZE,
   type Outline,
+  separateFoods,
   toSvgPath,
 } from "./photo-outlines";
 
@@ -34,8 +35,9 @@ test("fillOutlines fills the inside of an outline on the mask grid", () => {
   assert.equal(mask[128 * MASK_SIZE + 100], 0);
 });
 
-test("fillOutlines counts overlaps once and stays inside the grid", () => {
-  assert.equal(countCells(fillOutlines([SQUARE, SQUARE], PHOTO)), 64 * 64);
+test("fillOutlines leaves holes out and stays inside the grid", () => {
+  const hole = rectangle(320, 320, 384, 384);
+  assert.equal(countCells(fillOutlines([SQUARE, hole], PHOTO)), 64 * 64 - 256);
   assert.equal(
     countCells(fillOutlines([rectangle(-50, -50, 5000, 5000)], PHOTO)),
     MASK_SIZE * MASK_SIZE
@@ -94,5 +96,32 @@ test("a single food gets every piece, even outside its box", () => {
       foods: pieces.map((piece) => [piece]),
     }),
     [pieces]
+  );
+});
+
+test("overlapping foods are cut apart and the smaller one stays whole", () => {
+  const rice = rectangle(0, 0, 512, 512);
+  const riceAgain = rectangle(256, 0, 512, 256);
+  const tofu = rectangle(128, 128, 256, 256);
+  const stirFry = rectangle(384, 384, 640, 512);
+  const foods = separateFoods([[rice, riceAgain], [tofu], [stirFry], []]);
+  const cells = foods.map((food) => countCells(fillOutlines(food, PHOTO)));
+  assert.deepEqual(cells, [128 * 128 - 32 * 32 - 32 * 32, 32 * 32, 64 * 32, 0]);
+  assert.deepEqual(separateFoods([[tofu], [tofu, rice]])[1].length, 2);
+});
+
+test("a food with a box that is too tight still gets its pieces", () => {
+  const boxes = [[0, 0, 0.5, 0.5], [0.7, 0.6, 0.8, 0.7]] as const;
+  const photo = { width: 1000, height: 1000 };
+  const rice = rectangle(0, 0, 500, 500);
+  const tempe = rectangle(700, 600, 800, 780);
+  assert.deepEqual(
+    assignOutlines(boxes, { ...photo, foods: [[rice], [tempe]] }),
+    [[rice], [tempe]]
+  );
+  const riceEdge = rectangle(400, 400, 500, 640);
+  assert.deepEqual(
+    assignOutlines(boxes, { ...photo, foods: [[rice], [riceEdge], [tempe]] })[0],
+    [rice]
   );
 });

@@ -67,7 +67,10 @@ export function FoodSpotlight({
   const scale = Math.max(width / photo.width, height / photo.height);
   const left = (width - photo.width * scale) / 2;
   const top = (height - photo.height * scale) / 2;
-  const foods = photo.foods.map(toSvgPath);
+  const linked = labels.flatMap(({ outlines }) =>
+    outlines.length > 0 ? [outlines] : []
+  );
+  const foods = (linked.length > 0 ? linked : photo.foods).map(toSvgPath);
   const canvas = {
     width,
     height,
@@ -166,7 +169,7 @@ export function FoodCutout({
       >
         <Defs>
           <ClipPath id={clipId}>
-            <Path d={path} />
+            <Path d={path} clipRule="evenodd" />
           </ClipPath>
         </Defs>
         <Path
@@ -178,6 +181,7 @@ export function FoodCutout({
         <Path
           d={path}
           fill="#FFFFFF"
+          fillRule="evenodd"
           stroke="#FFFFFF"
           strokeWidth={2 * border}
           strokeLinejoin="round"

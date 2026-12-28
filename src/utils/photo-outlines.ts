@@ -1,3 +1,5 @@
+import polygonClipping, { type Polygon } from "polygon-clipping";
+
 /** Edges of a box as fractions of the photo: left, top, right, bottom. */
 export type PhotoBox = readonly [
   left: number,
@@ -24,7 +26,9 @@ export interface PhotoOutlines {
 /** Cells along each side of a mask. The long side of the photo fills a full side. */
 export const MASK_SIZE = 256;
 
+const MIN_OUTLINE_SHARE = 0.01;
 const MIN_SHARE_IN_BOX = 0.8;
+const MIN_SHARE_OF_MISSED = 0.5;
 /** Boxes from the AI are often a little too tight. */
 const BOX_MARGIN = 0.02;
 
@@ -64,37 +68,69 @@ export function toSvgPath(outlines: readonly Outline[]): string {
     .join("");
 }
 
-/** Marks the cells whose centre lies inside one of the outlines. */
+/** Marks the cells whose centre lies inside the outlines, but not in a hole. */
 export function fillOutlines(
   outlines: readonly Outline[],
   photo: { width: number; height: number }
 ): Uint8Array {
   const cell = Math.max(photo.width, photo.height) / MASK_SIZE;
   const mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
-  for (const outline of outlines) {
-    for (let row = 0; row < MASK_SIZE; row += 1) {
-      const y = (row + 0.5) * cell;
-      const crossings: number[] = [];
+  for (let row = 0; row < MASK_SIZE; row += 1) {
+    const y = (row + 0.5) * cell;
+    const crossings: number[] = [];
+    for (const outline of outlines) {
       outline.forEach(([x1, y1], index) => {
         const [x2, y2] = outline[(index + 1) % outline.length];
         if (y1 <= y !== y2 <= y) {
           crossings.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
         }
       });
-      crossings.sort((a, b) => a - b);
-      for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
-        const first = Math.max(0, Math.ceil(crossings[pair] / cell - 0.5));
-        const last = Math.min(
-          MASK_SIZE - 1,
-          Math.floor(crossings[pair + 1] / cell - 0.5)
-        );
-        if (last >= first) {
-          mask.fill(1, row * MASK_SIZE + first, row * MASK_SIZE + last + 1);
-        }
+    }
+    crossings.sort((a, b) => a - b);
+    for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
+      const first = Math.max(0, Math.ceil(crossings[pair] / cell - 0.5));
+      const last = Math.min(
+        MASK_SIZE - 1,
+        Math.floor(crossings[pair + 1] / cell - 0.5)
+      );
+      if (last >= first) {
+        mask.fill(1, row * MASK_SIZE + first, row * MASK_SIZE + last + 1);
       }
     }
   }
   return mask;
+}
+
+/** Leaves out outlines that are specks next to the largest one. */
+export function dropSpecks(outlines: readonly Outline[]): Outline[] {
+  const sizes = outlines.map((outline) => areaOf(boundsOf([outline])));
+  const smallest = MIN_OUTLINE_SHARE * Math.max(...sizes);
+  return outlines.filter((_, index) => sizes[index] > smallest);
+}
+
+/**
+ * Gives every spot to one food only. Where foods overlap, the smaller one lies
+ * on top. The outlines of a food then no longer cross each other, and an
+ * outline inside another one is a hole.
+ */
+export function separateFoods(
+  foods: readonly (readonly Outline[])[]
+): Outline[][] {
+  const sizes = foods.map((food) => areaOf(boundsOf(food)));
+  const shapes = foods.map((food) =>
+    food.map((outline): Polygon => [outline.map(([x, y]) => [x, y])])
+  );
+  return shapes.map((shape, index) => {
+    if (shape.length === 0) return [];
+    const onTop = shapes.filter((_, other) => sizes[other] < sizes[index]);
+    try {
+      const { difference, union } = polygonClipping;
+      return dropSpecks(difference(union(shape), ...onTop).flat());
+    } catch {
+      // Rarely the outlines are too tangled to be cut.
+      return [...foods[index]];
+    }
+  });
 }
 
 /**
@@ -108,8 +144,7 @@ export function assignOutlines(
   { width, height, foods }: Pick<PhotoOutlines, "width" | "height" | "foods">
 ): Outline[][] {
   if (boxes.length === 1) return [foods.flat()];
-  const assigned: Outline[][] = boxes.map(() => []);
-  for (const food of foods) {
+  const findOwner = (food: readonly Outline[], minShare: number) => {
     const points = food.flat();
     let owner = -1;
     let smallest = Infinity;
@@ -123,12 +158,25 @@ export function assignOutlines(
           y >= (top - BOX_MARGIN) * height &&
           y <= (bottom + BOX_MARGIN) * height
       ).length;
-      if (inside >= MIN_SHARE_IN_BOX * points.length) {
+      if (inside >= minShare * points.length) {
         owner = index;
         smallest = areaOf(box);
       }
     });
+    return owner;
+  };
+
+  const assigned: Outline[][] = boxes.map(() => []);
+  const left = foods.filter((food) => {
+    const owner = findOwner(food, MIN_SHARE_IN_BOX);
     if (owner >= 0) assigned[owner].push(...food);
+    return owner < 0;
+  });
+  // A box can be far too tight, so a food without any piece takes these too.
+  const missed = assigned.map((own) => own.length === 0);
+  for (const food of left) {
+    const owner = findOwner(food, MIN_SHARE_OF_MISSED);
+    if (missed[owner]) assigned[owner].push(...food);
   }
   return assigned;
 }

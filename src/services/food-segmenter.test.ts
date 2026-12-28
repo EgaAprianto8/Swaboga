@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import {
+  outlineBoxes,
   outlinePhoto,
   readObjects,
   SegmenterAccountError,
@@ -98,5 +99,35 @@ describe("outlinePhoto", () => {
       outlinePhoto("key", PHOTO),
       (err) => !(err instanceof SegmenterAccountError)
     );
+  });
+});
+
+describe("outlineBoxes", () => {
+  it("asks for every box at once and keeps their order", async () => {
+    const requests: { url: string; body: string }[] = [];
+    const answerWith = (...predictions: unknown[]) => {
+      globalThis.fetch = async (url, init) => {
+        requests.push({ url: String(url), body: String(init?.body) });
+        return Response.json({ predictions });
+      };
+    };
+    const boxes = [[0.25, 0, 0.5, 0.5], [0.5, 0.5, 1, 1]] as const;
+
+    answerWith(
+      { confidence: 0.9, masks: [SQUARE] },
+      { confidence: 0.1, masks: [SQUARE] }
+    );
+    assert.deepEqual(await outlineBoxes("key", PHOTO, boxes), [[SQUARE], []]);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /visual_segment$/);
+    assert.deepEqual(JSON.parse(requests[0].body).prompts, {
+      prompts: [
+        { box: { x: 384, y: 192, width: 256, height: 384 } },
+        { box: { x: 768, y: 576, width: 512, height: 384 } },
+      ],
+    });
+
+    answerWith({ confidence: 0.9, masks: [SQUARE] });
+    await assert.rejects(outlineBoxes("key", PHOTO, boxes));
   });
 });

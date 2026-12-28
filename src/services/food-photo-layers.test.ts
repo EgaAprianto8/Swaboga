@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { Outline, PhotoBox } from "../utils/photo-outlines";
+import {
+  boundsOf,
+  type Outline,
+  type PhotoBox,
+  type PhotoOutlines,
+} from "../utils/photo-outlines";
 import {
   applyOutlines,
   checkEstimatedFoods,
   type EstimatedFood,
+  linkOutlines,
   PHOTO_INSTRUCTION,
   readOtherName,
 } from "./food-photo-layers";
@@ -42,6 +48,10 @@ test("readOtherName skips the same name and unusable answers", () => {
   assert.equal(
     readOtherName("Ayam goreng", ["ayam goreng", 5, " ", "Ayam <b>bakar"]),
     "Ayam b bakar"
+  );
+  assert.equal(
+    readOtherName("Tumis tempe buncis", ["Tumis buncis dan tempe", "Oseng tempe"]),
+    "Oseng tempe"
   );
   assert.equal(readOtherName("Ayam goreng", undefined), undefined);
 });
@@ -146,15 +156,24 @@ const outlineOf = ([left, top, right, bottom]: PhotoBox): Outline =>
   );
 const PLATE: PhotoBox = [0.1, 0.1, 0.9, 0.9];
 
+const PHOTO: PhotoOutlines = {
+  uri: "photo.jpg",
+  width: 1000,
+  height: 1000,
+  plates: [[outlineOf(PLATE)]],
+  foods: [],
+};
+
 /** Outlines each food box completely, on a square photo with one plate. */
 const measure = (...foods: EstimatedFood[]) =>
-  applyOutlines(foods, [PLATE], {
-    uri: "photo.jpg",
-    width: 1000,
-    height: 1000,
-    plates: [[outlineOf(PLATE)]],
-    foods: foods.flatMap(({ box }) => (box ? [[outlineOf(box)]] : [])),
-  }).foods;
+  applyOutlines(
+    foods.map((food) => ({
+      ...food,
+      outlines: food.box ? [outlineOf(food.box)] : [],
+    })),
+    [PLATE],
+    PHOTO
+  ).foods;
 
 test("measured rice changes weight, calories and portion together", () => {
   const [food] = measure({ ...RICE, form: "nasi", box: [0.2, 0.2, 0.8, 0.8] });
@@ -163,6 +182,39 @@ test("measured rice changes weight, calories and portion together", () => {
   assert.ok(
     Math.abs(food.calories / food.estimatedGrams - RICE.calories / 150) < 0.01
   );
+});
+
+test("only foods beside one without outlines are outlined again", async () => {
+  const cucumber = { ...CHICKEN, box: [0.85, 0.85, 0.95, 0.95] } as const;
+  const rice = { ...RICE, box: [0.2, 0.3, 0.8, 0.8] } as const;
+  const chicken = { ...CHICKEN, box: [0.3, 0.2, 0.7, 0.4] } as const;
+  const slices = [outlineOf(cucumber.box)];
+  const together = [outlineOf(rice.box)];
+  const apart = [[outlineOf([0.2, 0.4, 0.8, 0.8])], [outlineOf(chicken.box)]];
+  const asked: unknown[] = [];
+  const link = async (foods: Outline[][], again?: Outline[][]) =>
+    (
+      await linkOutlines(
+        [rice, chicken, cucumber],
+        { ...PHOTO, foods },
+        async (_, boxes) => {
+          asked.push(boxes);
+          return again;
+        }
+      )
+    ).map(({ outlines = [] }) => outlines.length > 0 && boundsOf(outlines));
+  const bounds = [...apart, slices].map(boundsOf);
+
+  assert.deepEqual(await link([together, slices], apart), bounds);
+  assert.deepEqual(asked, [[rice.box, chicken.box]]);
+  assert.deepEqual(await link([together, slices]), [
+    boundsOf(together),
+    false,
+    boundsOf(slices),
+  ]);
+  asked.length = 0;
+  assert.deepEqual(await link([...apart, slices]), bounds);
+  assert.deepEqual(asked, [], "foods with their own outlines need no request");
 });
 
 test("a small difference or an unmeasurable food keeps the estimate", () => {

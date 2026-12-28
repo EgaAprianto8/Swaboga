@@ -167,6 +167,11 @@ test("Gemini error mapping does not read 'generate' as a rate limit", () => {
   );
 });
 
+const outlineOf = ([left, top, right, bottom]: PhotoBox): Outline =>
+  [[left, top], [right, top], [right, bottom], [left, bottom]].map(
+    ([x, y]) => [x * 1000, y * 1000] as const
+  );
+
 const CHICKEN_BOX = [0.55, 0.2, 0.85, 0.5] as const;
 const RICE_BOX = [0.15, 0.2, 0.45, 0.8] as const;
 const FISH: AnalyzedFoodItem = {
@@ -178,6 +183,7 @@ const FISH: AnalyzedFoodItem = {
   carbsG: 0,
   fatG: 11,
   box: CHICKEN_BOX,
+  outlines: [outlineOf(CHICKEN_BOX)],
 };
 const RICE: AnalyzedFoodItem = {
   name: "Nasi putih",
@@ -188,11 +194,8 @@ const RICE: AnalyzedFoodItem = {
   carbsG: 59,
   fatG: 0.5,
   box: RICE_BOX,
+  outlines: [outlineOf(RICE_BOX)],
 };
-const outlineOf = ([left, top, right, bottom]: PhotoBox): Outline =>
-  [[left, top], [right, top], [right, bottom], [left, bottom]].map(
-    ([x, y]) => [x * 1000, y * 1000] as const
-  );
 
 /** Runs one correction against a fake Gemini and returns what was sent. */
 async function correct(correction: string, answer: object) {
