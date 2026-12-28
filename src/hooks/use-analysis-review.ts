@@ -8,6 +8,8 @@ import type {
 import type { FoodSource, MealType } from "@/types/nutrition";
 import {
   type AdjustableFood,
+  chooseFood,
+  isAdjusted,
   toAdjustable,
   toItem,
 } from "@/utils/analyzed-portion";
@@ -80,12 +82,18 @@ export function useAnalysisReview() {
     replace: (
       key: number,
       replacements: readonly AnalyzedFoodItem[],
-      source: FoodSource
+      source: FoodSource,
+      keepsPortion: boolean
     ) =>
       setEntries((prev) =>
-        prev.flatMap((entry) =>
-          entry.key === key ? toEntries(replacements, source) : [entry]
-        )
+        prev.flatMap((entry) => {
+          if (entry.key !== key) return [entry];
+          const next = toEntries(replacements, source);
+          // A portion the user has set says more than a new estimate.
+          return keepsPortion && next.length === 1 && isAdjusted(entry.food)
+            ? [{ ...next[0], food: chooseFood(entry.food, next[0].food.base) }]
+            : next;
+        })
       ),
     append: (additions: readonly AnalyzedFoodItem[], source: FoodSource) =>
       setEntries((prev) => [...prev, ...toEntries(additions, source)]),

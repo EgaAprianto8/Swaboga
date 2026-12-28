@@ -51,6 +51,7 @@ import { getCameraHeight, rememberCameraHeight } from "@/services/camera-height"
 import { getFocalRatio } from "@/services/camera-lens";
 import {
   analyzeFoodPhoto,
+  correctPhotoFood,
   stripBase64DataPrefix,
 } from "@/services/food-photo-analyzer";
 import { outlinePhoto, SegmenterAccountError } from "@/services/food-segmenter";
@@ -515,6 +516,18 @@ export function FoodScannerScreen({
                 <AnalysisReviewList
                   review={review}
                   photo={outlines}
+                  onCorrect={(food, correction) =>
+                    correctPhotoFood({
+                      apiKey,
+                      base64Image: selectedImage.base64,
+                      mimeType: selectedImage.mimeType,
+                      food,
+                      foods: review.entries.map((entry) => entry.food.base),
+                      correction,
+                      outlines,
+                      camera: selectedImage.camera,
+                    })
+                  }
                   apiKey={apiKey}
                   mealType={mealType}
                   onChangeMealType={setMealType}

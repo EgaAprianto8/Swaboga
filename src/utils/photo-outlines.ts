@@ -40,6 +40,12 @@ export function overlapOf(a: PhotoBox, b: PhotoBox): number {
   ]);
 }
 
+/** How alike two boxes are, from 0 (apart) to 1 (the same). */
+export function matchOf(a: PhotoBox, b: PhotoBox): number {
+  const shared = overlapOf(a, b);
+  return shared / (areaOf(a) + areaOf(b) - shared);
+}
+
 /** The box around outlines, in the same pixels. */
 export function boundsOf(outlines: readonly Outline[]): PhotoBox {
   let [left, top, right, bottom] = [Infinity, Infinity, 0, 0];

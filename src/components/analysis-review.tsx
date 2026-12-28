@@ -28,6 +28,7 @@ import { MAX_FOOD_TEXT_LENGTH } from "@/utils/ai-guard";
 import {
   canStepDown,
   chooseFood,
+  isAdjusted,
   setNutrient,
   setWeight,
   stepPortion,
@@ -37,10 +38,16 @@ import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
 import { formatDecimal, formatNumber, parseDecimalInput } from "@/utils/number";
 import type { PhotoOutlines } from "@/utils/photo-outlines";
 
+type CorrectFood = (
+  food: AnalyzedFoodItem,
+  correction: string
+) => Promise<AnalyzedFoodItem>;
+
 /** Lets the user correct portions and foods before they are saved. */
 export function AnalysisReviewList({
   review,
   photo,
+  onCorrect,
   apiKey,
   mealType,
   onChangeMealType,
@@ -49,6 +56,8 @@ export function AnalysisReviewList({
   review: AnalysisReview;
   /** The photo in which the foods are outlined. */
   photo?: PhotoOutlines;
+  /** Looks at the photo again for a food the user has named. */
+  onCorrect?: CorrectFood;
   apiKey: string | null;
   mealType: MealType;
   onChangeMealType: (next: MealType) => void;
@@ -97,6 +106,7 @@ export function AnalysisReviewList({
             key={entry.key}
             entry={entry}
             photo={photo}
+            onCorrect={entry.source === "scan" ? onCorrect : undefined}
             plateFactor={plateFactor}
             apiKey={apiKey}
             open={openKey === entry.key}
@@ -138,6 +148,7 @@ export function AnalysisReviewList({
 function ReviewItem({
   entry,
   photo,
+  onCorrect,
   plateFactor,
   apiKey,
   open,
@@ -146,6 +157,7 @@ function ReviewItem({
 }: {
   entry: ReviewEntry;
   photo?: PhotoOutlines;
+  onCorrect?: CorrectFood;
   plateFactor: number;
   apiKey: string | null;
   open: boolean;
@@ -155,12 +167,11 @@ function ReviewItem({
   const { palette } = useAppTheme();
   const [editing, setEditing] = useState(false);
   const item = toItem(entry.food, plateFactor);
-  const { base, scale } = entry.food;
-  const untouched = scale === 1 && entry.food.portionLabel === base.portionLabel;
+  const { base } = entry.food;
   const checkText =
     base.check === "nutrition"
       ? "cek gizinya"
-      : base.check === "portion" && untouched
+      : base.check === "portion" && !isAdjusted(entry.food)
         ? "cek porsinya"
         : null;
   const portion = item.portionLabel.replace(/\s*\([^)]*\)\s*$/, "");
@@ -256,8 +267,15 @@ function ReviewItem({
             label={`Ganti ${item.name}`}
             placeholder="Ganti jadi, misalnya: ayam bakar"
             actionTitle="Ganti"
-            onResolved={(items, source) =>
-              review.replace(entry.key, items, source)
+            resolve={
+              onCorrect &&
+              (async (text) => ({
+                items: [await onCorrect(base, text)],
+                source: "scan",
+              }))
+            }
+            onResolved={(items, source, text) =>
+              review.replace(entry.key, items, source, !/\d/.test(text))
             }
           />
           {editing ? (
@@ -405,19 +423,42 @@ function NumberField({
   );
 }
 
+interface ResolvedFoods {
+  items: AnalyzedFoodItem[];
+  source: FoodSource;
+}
+
+async function lookUpText(
+  rawText: string,
+  apiKey: string | null
+): Promise<ResolvedFoods> {
+  const { analysis, source } = await resolveFoodTextToNutrition({
+    rawText,
+    apiKey,
+  });
+  return { items: analysis.items, source };
+}
+
 /** Works out the nutrition of a short food text, such as a replacement. */
 function FoodTextField({
   apiKey,
   label,
   placeholder,
   actionTitle,
+  resolve,
   onResolved,
 }: {
   apiKey: string | null;
   label: string;
   placeholder: string;
   actionTitle: string;
-  onResolved: (items: AnalyzedFoodItem[], source: FoodSource) => void;
+  /** Used instead of looking up only the text. */
+  resolve?: (text: string) => Promise<ResolvedFoods>;
+  onResolved: (
+    items: AnalyzedFoodItem[],
+    source: FoodSource,
+    text: string
+  ) => void;
 }) {
   const { palette } = useAppTheme();
   const [text, setText] = useState("");
@@ -429,12 +470,10 @@ function FoodTextField({
     setLoading(true);
     setErrorText(null);
     try {
-      const resolved = await resolveFoodTextToNutrition({
-        rawText: text,
-        apiKey,
-      });
+      const { items, source } = await (resolve?.(text) ??
+        lookUpText(text, apiKey));
       triggerSuccessHaptic();
-      onResolved(resolved.analysis.items, resolved.source);
+      onResolved(items, source, text);
     } catch (err) {
       setErrorText(
         err instanceof Error ? err.message : "Makanan ini belum bisa dihitung."

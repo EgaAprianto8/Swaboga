@@ -140,7 +140,6 @@ export type EstimatedFood = AnalyzedFoodItem & {
   group?: FoodGroupId;
   form?: FoodFormId;
   otherName?: string;
-  box?: PhotoBox;
   inBowl?: boolean;
 };
 
@@ -324,7 +323,6 @@ export async function checkEstimatedFoods(
       group,
       otherName,
       form: _form,
-      box: _box,
       inBowl: _inBowl,
       ...food
     } = estimate;

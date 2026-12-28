@@ -108,6 +108,11 @@ export function chooseFood(
   };
 }
 
+/** Whether the user has set the portion. */
+export function isAdjusted({ base, scale, portionLabel }: AdjustableFood): boolean {
+  return scale !== 1 || portionLabel !== base.portionLabel;
+}
+
 /** Sets the weight and scales the nutrition to match. */
 export function setWeight(food: AdjustableFood, grams: number): AdjustableFood {
   const next = Math.round(Math.min(MAX_GRAMS, Math.max(1, grams)));

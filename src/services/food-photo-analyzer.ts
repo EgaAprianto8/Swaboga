@@ -13,7 +13,12 @@ import { isFoodGroupId } from "../data/food-library";
 import { MEAL_OPTIONS } from "../utils/nutrition";
 import { guardAnalyzedItem } from "../utils/nutrition-guard";
 import type { MealType } from "../types/nutrition";
-import type { Outline, PhotoBox, PhotoOutlines } from "../utils/photo-outlines";
+import {
+  matchOf,
+  type Outline,
+  type PhotoBox,
+  type PhotoOutlines,
+} from "../utils/photo-outlines";
 import { type CameraPose, readBox } from "../utils/portion-geometry";
 import {
   applyOutlines,
@@ -54,6 +59,8 @@ export interface AnalyzedFoodItem {
   alternatives?: AnalyzedFoodItem[];
   /** Where the food is in the outlined photo. */
   outlines?: readonly Outline[];
+  /** Where the food is in the photo, as the AI saw it. */
+  box?: PhotoBox;
 }
 
 export interface FoodPhotoAnalysisResult {
@@ -81,16 +88,32 @@ export interface AnalyzeFoodPhotoParams {
   camera?: CameraPose;
 }
 
+export interface CorrectPhotoFoodParams {
+  apiKey: string;
+  base64Image: string;
+  mimeType?: string;
+  /** The food with the wrong name, and every food found in the photo. */
+  food: AnalyzedFoodItem;
+  foods: readonly AnalyzedFoodItem[];
+  /** What the user typed, such as "ayam bakar" or "ayam bakar 100 g". */
+  correction: string;
+  outlines?: PhotoOutlines;
+  camera?: CameraPose;
+}
+
 export interface AnalyzeFoodTextParams {
   apiKey: string;
   queryText: string;
 }
 
-/** Flash-Lite is often busy for only a moment, so it is tried twice. */
+/**
+ * Flash-Lite is often busy for only a moment, so it is tried twice. On weighed
+ * foods 3.1 is as accurate, and it has a daily limit of its own.
+ */
 export const FOOD_ANALYSIS_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
+  "gemini-3.1-flash-lite",
 ] as const;
 
 const GEMINI_INTERACTIONS_API_VERSION = "v1beta";
@@ -591,7 +614,33 @@ export async function analyzeFoodPhoto({
     : `Analisis makanan pada foto ini.${mealHint} Pecah setiap komponen hidangan beserta perkiraan gramasi, kalori, protein, karbohidrat, dan lemak.`;
 
   photoAiLimiter.recordAttempt();
-  const { rawText, modelUsed } = await requestStructuredAnswer({
+  const { rawText, modelUsed } = await askAboutPhoto(
+    apiKey,
+    promptText,
+    cleanBase64,
+    mimeType
+  );
+  const { plates, ...estimate } = parseEstimate(rawText);
+  const photo = await outlines;
+  const measured = photo && applyOutlines(estimate.items, plates, photo, camera);
+  const foods = measured
+    ? keepTypedWeights(safeContext, estimate.items, measured.foods)
+    : estimate.items;
+  return {
+    ...estimate,
+    items: await checkFigures(apiKey, foods),
+    modelUsed,
+    cameraHeight: measured?.cameraHeight,
+  };
+}
+
+function askAboutPhoto(
+  apiKey: string,
+  promptText: string,
+  base64Image: string,
+  mimeType: string
+) {
+  return requestStructuredAnswer({
     apiKey,
     systemInstruction: PHOTO_INSTRUCTION,
     schema: PHOTO_ANALYSIS_SCHEMA,
@@ -599,24 +648,29 @@ export async function analyzeFoodPhoto({
       { type: "text", text: promptText },
       {
         type: "image",
-        data: cleanBase64,
+        data: base64Image,
         mime_type: normalizeImageMimeType(mimeType),
       },
     ],
   });
-  const { plates, ...estimate } = parseEstimate(rawText);
-  const photo = await outlines;
-  const measured = photo && applyOutlines(estimate.items, plates, photo, camera);
-  // An amount typed by the user is better than a measurement.
-  const keepsWeights = /\d/.test(safeContext);
-  const foods = measured
-    ? measured.foods.map((food, index) =>
-        keepsWeights
-          ? { ...estimate.items[index], outlines: food.outlines }
-          : food
-      )
-    : estimate.items;
-  const items = await checkEstimatedFoods(foods, async (prompt) => {
+}
+
+/** An amount typed by the user is better than a measurement. */
+function keepTypedWeights(
+  typed: string,
+  estimated: readonly EstimatedFood[],
+  measured: readonly EstimatedFood[]
+): EstimatedFood[] {
+  return /\d/.test(typed)
+    ? estimated.map((food, index) => ({
+        ...food,
+        outlines: measured[index].outlines,
+      }))
+    : [...measured];
+}
+
+function checkFigures(apiKey: string, foods: readonly EstimatedFood[]) {
+  return checkEstimatedFoods(foods, async (prompt) => {
     const answer = await requestStructuredAnswer({
       apiKey,
       systemInstruction: NUTRITION_INSTRUCTION,
@@ -626,12 +680,77 @@ export async function analyzeFoodPhoto({
     });
     return answer.rawText;
   });
-  return {
-    ...estimate,
-    items,
-    modelUsed,
-    cameraHeight: measured?.cameraHeight,
+}
+
+/** Asks for one food in the photo again, now that the user has named it. */
+export function buildCorrectionPrompt(
+  correction: string,
+  box: PhotoBox | undefined
+): string {
+  const place = box
+    ? ` di dalam kotak box_2d [${[box[1], box[0], box[3], box[2]]
+        .map((edge) => Math.round(edge * 1000))
+        .join(", ")}]`
+    : "";
+  return `Pengguna membetulkan nama satu makanan pada foto ini. Makanan${place} adalah:\n${wrapUntrustedInputTag("user_context", correction)}\nPerkirakan ulang berat dan gizi makanan itu saja. Tulis tepat satu item, dan jangan tulis makanan lain di foto.`;
+}
+
+/**
+ * Looks at the photo again for a food the AI got wrong. Without the photo, the
+ * weight would become that of a common portion: on 49 weighed foods that
+ * doubled the error.
+ */
+export async function correctPhotoFood({
+  apiKey,
+  base64Image,
+  mimeType = "image/jpeg",
+  food,
+  foods,
+  correction,
+  outlines,
+  camera,
+}: CorrectPhotoFoodParams): Promise<AnalyzedFoodItem> {
+  const typed = validateFoodTextInput(correction, MAX_PHOTO_CONTEXT_LENGTH);
+  if (!typed.ok) throw new FoodInputGuardError(typed.message);
+
+  const { rawText } = await askAboutPhoto(
+    apiKey,
+    buildCorrectionPrompt(typed.sanitized, food.box),
+    stripBase64DataPrefix(base64Image),
+    mimeType
+  );
+  const { isFood, items, plates } = parseEstimate(rawText);
+  const { box } = food;
+  // Gemini sometimes lists the whole plate again.
+  const found = box
+    ? [...items].sort(
+        (a, b) => matchOf(b.box ?? box, box) - matchOf(a.box ?? box, box)
+      )[0]
+    : items[0];
+  if (!isFood || !found) {
+    throw new FoodInputGuardError(
+      "Nama itu tidak dikenali sebagai makanan. Coba tulis dengan nama lain."
+    );
+  }
+
+  // The user has just settled the name, so no other name is offered.
+  const estimated = {
+    ...found,
+    name: found.name.charAt(0).toUpperCase() + found.name.slice(1),
+    otherName: undefined,
+    box: box ?? found.box,
   };
+  // The other foods stay in, so that they keep their own outlines.
+  const others = foods.filter((other) => other !== food);
+  const measured = outlines
+    ? keepTypedWeights(
+        typed.sanitized,
+        [estimated],
+        applyOutlines([estimated, ...others], plates, outlines, camera).foods
+      )
+    : [estimated];
+  const [corrected] = await checkFigures(apiKey, measured.slice(0, 1));
+  return corrected;
 }
 
 export async function analyzeFoodText({

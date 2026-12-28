@@ -5,6 +5,7 @@ import {
   chooseFood,
   canStepDown,
   formatQuantity,
+  isAdjusted,
   parsePortion,
   setNutrient,
   setWeight,
@@ -119,4 +120,11 @@ test("chooseFood keeps the weight the user already set", () => {
   assert.equal(toItem(chosen).estimatedGrams, 150);
   assert.equal(toItem(chosen).calories, 285);
   assert.equal(toItem(chosen).portionLabel, "1½ potong");
+});
+
+test("isAdjusted notices a portion the user has set", () => {
+  const food = toAdjustable(rice);
+  assert.equal(isAdjusted(food), false);
+  assert.equal(isAdjusted(stepPortion(food, 1)), true);
+  assert.equal(isAdjusted(setWeight(food, 200)), true);
 });

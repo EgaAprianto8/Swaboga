@@ -4,6 +4,7 @@ import {
   boundsOf,
   fillOutlines,
   MASK_SIZE,
+  matchOf,
   type Outline,
   overlapOf,
   type PhotoBox,
@@ -131,12 +132,9 @@ function findPlate(
         plate[2] < 1 - EDGE &&
         plate[3] < 1 - EDGE;
       // Only the AI tells a dinner plate from a saucer or a tray.
-      const isDinnerPlate = told.some((box) => {
-        const shared = overlapOf(box, plate);
-        return (
-          shared / (areaOf(box) + areaOf(plate) - shared) >= MIN_PLATE_MATCH
-        );
-      });
+      const isDinnerPlate = told.some(
+        (box) => matchOf(box, plate) >= MIN_PLATE_MATCH
+      );
       return isWhole && isDinnerPlate
         ? [[left * cells, top * cells, right * cells, bottom * cells]]
         : [];
