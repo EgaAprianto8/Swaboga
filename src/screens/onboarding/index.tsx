@@ -21,9 +21,11 @@ import { GoalPaceList } from "@/components/goal-pace-list";
 import { StickyFooter } from "@/components/sticky-footer";
 import { Field } from "@/components/themed-input";
 import { ThemedText } from "@/components/themed-text";
+import { useCloudBackup } from "@/hooks/use-cloud-backup";
 import { useGoalForm } from "@/hooks/use-goal-form";
 import { useSwaboga } from "@/hooks/use-swaboga-store";
 import { useAppTheme } from "@/hooks/use-theme-mode";
+import { BackupInvite } from "@/screens/onboarding/backup-invite";
 import { CLOUD_BACKUP_SUPPORTED } from "@/services/cloud-backup";
 import type { ActivityLevel, Gender, GoalPace } from "@/types/nutrition";
 import { triggerSelectionHaptic, triggerSuccessHaptic } from "@/utils/haptics";
@@ -53,6 +55,7 @@ export function OnboardingScreen() {
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
   const { profile, saveProfile } = useSwaboga();
+  const { email } = useCloudBackup();
   const initialHasProfile = useRef(Boolean(profile)).current;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
@@ -73,6 +76,7 @@ export function OnboardingScreen() {
     profile?.goalPace ?? DEFAULT_GOAL_PACE
   );
   const [saving, setSaving] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const weightKg = parseDecimalInput(weight);
@@ -105,7 +109,7 @@ export function OnboardingScreen() {
 
   // Android's back button returns to the previous step instead of closing the app.
   useEffect(() => {
-    if (step === 0) return;
+    if (step === 0 || inviting) return;
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
@@ -115,7 +119,7 @@ export function OnboardingScreen() {
       }
     );
     return () => subscription.remove();
-  }, [step]);
+  }, [inviting, step]);
 
   const typed = (setValue: (text: string) => void) => (text: string) => {
     setErrorText(null);
@@ -140,6 +144,8 @@ export function OnboardingScreen() {
       triggerSuccessHaptic();
       if (initialHasProfile) {
         goBackOrHome(router);
+      } else if (CLOUD_BACKUP_SUPPORTED && email === null) {
+        setInviting(true);
       } else {
         router.replace("/");
       }
@@ -293,6 +299,8 @@ export function OnboardingScreen() {
       ) : null,
     },
   ];
+
+  if (inviting) return <BackupInvite />;
 
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]}>
