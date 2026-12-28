@@ -1,5 +1,9 @@
 # Riwayat versi
 
+## 1.5.2
+
+- Pengguna baru kini diajak mencadangkan catatan dengan akun Google setelah mengisi profil, dan bisa memilih "Nanti saja"
+
 ## 1.5.1
 
 - "Ganti" pada hasil foto kini melihat fotonya lagi dengan nama yang Anda tulis, jadi beratnya mengikuti foto dan bukan porsi umum
