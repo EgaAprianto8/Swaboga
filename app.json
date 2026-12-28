@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kaloop",
     "slug": "kaloop",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "kaloop",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.kaloop.app",
-      "versionCode": 9,
+      "versionCode": 10,
       "permissions": ["android.permission.USE_EXACT_ALARM"],
       "blockedPermissions": ["android.permission.ACTIVITY_RECOGNITION"],
       "adaptiveIcon": {

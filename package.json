@@ -1,6 +1,6 @@
 {
   "name": "kaloop",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",

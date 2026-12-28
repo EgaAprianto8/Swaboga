@@ -1,5 +1,10 @@
 # Riwayat versi
 
+## 1.5.3
+
+- Makanan yang saling menempel di piring, misalnya nasi dan tumis di atasnya, kini punya garis tepi masing-masing
+- Pilihan nama makanan yang isinya sama tidak ditawarkan lagi
+
 ## 1.5.2
 
 - Pengguna baru kini diajak mencadangkan catatan dengan akun Google setelah mengisi profil, dan bisa memilih "Nanti saja"
