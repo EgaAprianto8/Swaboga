@@ -45,8 +45,10 @@ export function BackupInvite() {
         showToast("Cadangan aktif.", "success");
         router.replace("/");
       } else {
-        // The account already has a backup, so the user chooses there.
-        router.replace("/account");
+        // The account already has a backup, so the user chooses there. Beranda
+        // goes underneath, so Android's back button does not close the app.
+        router.replace("/");
+        router.push("/account");
       }
     } catch (err) {
       showToast(
