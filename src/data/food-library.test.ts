@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   findGroupIssue,
+  findLibraryFood,
   FOOD_GROUP_IDS,
   FOOD_GROUPS,
   FOOD_LIBRARY_TEXT,
@@ -48,4 +49,13 @@ test("isFoodGroupId accepts only known groups", () => {
   assert.equal(isFoodGroupId("telur"), true);
   assert.equal(isFoodGroupId("toString"), false);
   assert.equal(isFoodGroupId(undefined), false);
+});
+
+test("findLibraryFood ignores size words but no word that changes the food", () => {
+  assert.equal(findLibraryFood("2 potong Rendang Sapi")?.food.kcal, 193);
+  assert.equal(findLibraryFood("Rendang Sapi A")?.group, "hewani_berbumbu");
+  assert.equal(findLibraryFood("Nasi uduk")?.group, "pokok");
+  for (const name of ["Tahu goreng isi", "Tumis tempe", "Sop daging sayur", "Potong"]) {
+    assert.equal(findLibraryFood(name), undefined, name);
+  }
 });

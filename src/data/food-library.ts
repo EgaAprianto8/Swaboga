@@ -255,6 +255,46 @@ const LIMIT_LABELS = [
   ["fat", "lemak", "g"],
 ] as const;
 
+/** Words that say how much there is of a food, not what it is. */
+const SIZE_WORDS = new Set([
+  "kecil",
+  "sedang",
+  "besar",
+  "utuh",
+  "potong",
+  "potongan",
+  "iris",
+  "irisan",
+]);
+
+/** The same for "Rendang Sapi A" and "2 potong rendang sapi". */
+const libraryKey = (name: string) =>
+  name
+    .toLowerCase()
+    .split(/[^\p{L}\d]+/u)
+    .filter((word) => /^\p{L}{2,}$/u.test(word) && !SIZE_WORDS.has(word))
+    .sort()
+    .join(" ");
+
+const GROUP_BY_FOOD = new Map(
+  FOOD_GROUP_IDS.flatMap((group) =>
+    FOOD_GROUPS[group].examples.map(([name, tkpiId]) => [
+      libraryKey(name.split(" atau ")[0]),
+      { group, tkpiId },
+    ] as const)
+  )
+);
+
+/**
+ * The library food with exactly this name. Any other word, such as "isi" or
+ * "balado", can change the figures, so those foods are not matched.
+ */
+export function findLibraryFood(name: string) {
+  const match = GROUP_BY_FOOD.get(libraryKey(name));
+  const food = match && getTkpiFoodById(match.tkpiId);
+  return food ? { group: match.group, food } : undefined;
+}
+
 /** Explains which figure per 100 g falls outside its food group, or returns null. */
 export function findGroupIssue(
   group: FoodGroupId,

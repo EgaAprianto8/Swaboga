@@ -5,6 +5,7 @@ import {
 } from "../data/food-forms";
 import {
   findGroupIssue,
+  findLibraryFood,
   FOOD_GROUP_IDS,
   FOOD_LIBRARY_TEXT,
   type FoodGroupId,
@@ -331,14 +332,35 @@ export function applyOutlines(
 }
 
 /**
+ * Uses the library's own figures for a food it lists. The AI sometimes writes
+ * the figures per 100 g as those of a 50 g piece, which doubles the calories.
+ */
+function useLibraryFigures(estimate: EstimatedFood): EstimatedFood {
+  const match = findLibraryFood(estimate.name);
+  if (!match || estimate.estimatedGrams <= 0) return estimate;
+  const { kcal, protein, carbs, fat } = match.food;
+  return {
+    ...estimate,
+    ...applyNutrition(estimate, {
+      kcal,
+      proteinG: protein,
+      carbsG: carbs,
+      fatG: fat,
+    }),
+    group: match.group,
+  };
+}
+
+/**
  * Checks the foods estimated from a photo. Figures that look wrong and other
  * possible names are looked up together in one extra request. Without a better
  * answer, impossible figures are repaired, unusual ones stay, and both are marked.
  */
 export async function checkEstimatedFoods(
-  foods: readonly EstimatedFood[],
+  estimates: readonly EstimatedFood[],
   ask: (prompt: string) => Promise<string>
 ): Promise<AnalyzedFoodItem[]> {
+  const foods = estimates.map(useLibraryFigures);
   const questions = new Map<string, { name: string; issue?: string }>();
   for (const { otherName } of foods) {
     if (otherName) questions.set(keyOf(otherName), { name: otherName });

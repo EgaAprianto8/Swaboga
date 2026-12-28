@@ -4,6 +4,7 @@
 
 - Makanan yang saling menempel di piring, misalnya nasi dan tumis di atasnya, kini punya garis tepi masing-masing
 - Pilihan nama makanan yang isinya sama tidak ditawarkan lagi
+- Kalori makanan yang umum, seperti nasi putih, tahu goreng, dan rendang, kini dihitung dari data gizi Indonesia, jadi tidak lagi berubah-ubah untuk berat yang sama
 
 ## 1.5.2
 

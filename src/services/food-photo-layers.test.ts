@@ -17,7 +17,7 @@ import {
 } from "./food-photo-layers";
 
 const RICE: EstimatedFood = {
-  name: "Nasi putih",
+  name: "Nasi jagung",
   portionLabel: "1 centong",
   estimatedGrams: 150,
   calories: 195,
@@ -78,7 +78,7 @@ test("checkEstimatedFoods looks up wrong figures and other names together", asyn
   assert.equal(prompts.length, 1);
   assert.match(
     prompts[0],
-    /1\. Ayam bakar\n2\. Nasi putih \(jawaban sebelumnya salah/
+    /1\. Ayam bakar\n2\. Nasi jagung \(jawaban sebelumnya salah/
   );
   assert.equal(foods[0].calories, 195);
   assert.equal(foods[0].check, undefined);
@@ -110,6 +110,30 @@ test("checkEstimatedFoods repairs and marks foods when the lookup fails", async 
   assert.equal(rice.check, "nutrition");
   assert.ok(rice.calories < 200);
   assert.deepEqual(chicken, CHICKEN);
+});
+
+test("checkEstimatedFoods uses the library's figures for a food it lists", async () => {
+  const tofu: EstimatedFood = {
+    name: "Tahu Goreng",
+    portionLabel: "1 potong",
+    estimatedGrams: 50,
+    calories: 115,
+    proteinG: 9.7,
+    carbsG: 2.5,
+    fatG: 8.5,
+    group: "gorengan_kerupuk",
+  };
+  const filled = { ...tofu, name: "Tahu goreng isi", group: undefined };
+  const foods = await checkEstimatedFoods([tofu, filled], async () =>
+    assert.fail("must not ask")
+  );
+  assert.deepEqual(
+    foods.map(({ calories, proteinG, check }) => [calories, proteinG, check]),
+    [
+      [58, 4.9, undefined],
+      [115, 9.7, undefined],
+    ]
+  );
 });
 
 test("checkEstimatedFoods marks a weight that does not fit its unit", async () => {
